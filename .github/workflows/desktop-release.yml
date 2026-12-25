@@ -139,9 +139,12 @@ jobs:
           RES=src-tauri/gen/android/app/src/main/res
           test -d "$RES"
           cp -R src-tauri/icons/android/. "$RES"/
+          # 去掉 tauri android init 模板自带的自适应图标 XML：自适应图标会按 66dp 安全区
+          # 裁掉 LOGO 四角（天线与信号波纹），改用完整 LOGO 的 legacy 图标由系统圆角裁切，
+          # 与 iOS 显示一致
+          rm -f "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
           cmp src-tauri/icons/android/mipmap-xxxhdpi/ic_launcher.png "$RES/mipmap-xxxhdpi/ic_launcher.png"
-          cmp src-tauri/icons/android/mipmap-xxxhdpi/ic_launcher_foreground.png "$RES/mipmap-xxxhdpi/ic_launcher_foreground.png"
-          echo "== icons applied ==" && ls -l "$RES/mipmap-xxxhdpi/" "$RES/mipmap-anydpi-v26/" "$RES/values/"
+          echo "== icons applied ==" && ls -l "$RES/mipmap-xxxhdpi/" "$RES/values/"
 
       - name: Build Android APK (release, arm64 + armv7)
         run: npx tauri android build --apk --ci --target aarch64 armv7
