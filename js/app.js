@@ -206,6 +206,13 @@
   function lxHas(code) { return S.lx.some((p) => p.platforms.indexOf(code) !== -1); }
   // 当前「有搜索渠道」的内置源：酷我要有脚本报名 kw 才出现
   function availableSources() { return ORDER.filter((id) => id !== 'kuwo' || lxHas('kw')); }
+  // 搜索渠道默认只开网易云：QQ 音乐 / 酷我默认关闭，避免同一首歌在多渠道各出现一次；用户手动点亮的开关记在 prefs.sources
+  const DEFAULT_SEARCH_SOURCE = 'netease';
+  function srcOn(key) {
+    const v = S.prefs.sources && S.prefs.sources[key];
+    if (v === true || v === false) return v;
+    return key === DEFAULT_SEARCH_SOURCE || key.indexOf('meting:') === 0;
+  }
   function kwNote(sources) { return sources && sources.indexOf('kw') !== -1 ? '；已开启「酷我」搜索渠道' : ''; }
   function coverInner(cover) {
     return `${I.note}${cover ? `<img src="${escAttr(cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}`;
@@ -454,20 +461,20 @@
   function chipsHTML() {
     const chips = [];
     for (const id of availableSources()) {
-      const on = S.prefs.sources[id] !== false;
+      const on = srcOn(id);
       const tip = id === 'kuwo' ? ' title="酷我：搜索结果来自内置接口；播放直链要洛雪脚本，脚本不通时会自动换网易云 / QQ 同款"' : '';
-      chips.push(`<button type="button" class="chip ${on ? 'on' : ''}" data-chip="src:${id}"${tip}><span class="dot dot-${BUILTIN[id].tone}"></span>${BUILTIN[id].name}</button>`);
+      chips.push(`<button type="button" class="chip ${on ? 'on' : ''}" data-chip="src:${id}" aria-pressed="${on ? 'true' : 'false'}"${tip}><span class="dot dot-${BUILTIN[id].tone}"></span>${BUILTIN[id].name}</button>`);
     }
     for (const cs of S.meting) {
-      const on = S.prefs.sources['meting:' + cs.id] !== false;
-      chips.push(`<button type="button" class="chip ${on ? 'on' : ''}" data-chip="src:meting:${cs.id}"><span class="dot dot-cus"></span>${esc(cs.name)}</button>`);
+      const on = srcOn('meting:' + cs.id);
+      chips.push(`<button type="button" class="chip ${on ? 'on' : ''}" data-chip="src:meting:${cs.id}" aria-pressed="${on ? 'true' : 'false'}"><span class="dot dot-cus"></span>${esc(cs.name)}</button>`);
     }
     return `<div class="chips" title="点一下开关这个音源">${chips.join('')}</div>`;
   }
 
   function enabledSourceNames() {
-    return availableSources().filter((id) => S.prefs.sources[id] !== false).map((id) => BUILTIN[id].name)
-      .concat(S.meting.filter((cs) => S.prefs.sources['meting:' + cs.id] !== false).map((cs) => cs.name));
+    return availableSources().filter(srcOn).map((id) => BUILTIN[id].name)
+      .concat(S.meting.filter((cs) => srcOn('meting:' + cs.id)).map((cs) => cs.name));
   }
 
   function viewSearch() {
@@ -2131,13 +2138,13 @@
     const page = S.search.page + 1;
     const tasks = [];
     for (const id of availableSources()) {
-      if (S.prefs.sources[id] === false) continue;
+      if (!srcOn(id)) continue;
       tasks.push(BUILTIN[id].search(q, page, 20)
         .then((list) => ({ name: BUILTIN[id].name, list }))
         .catch((e) => ({ name: BUILTIN[id].name, err: e })));
     }
     for (const cs of S.meting) {
-      if (S.prefs.sources['meting:' + cs.id] === false) continue;
+      if (!srcOn('meting:' + cs.id)) continue;
       tasks.push(metingProvider(cs).search(q, page, 20)
         .then((list) => ({ name: cs.name, list }))
         .catch((e) => ({ name: cs.name, err: e })));
@@ -2173,7 +2180,7 @@
 
   function toggleSourceChip(val) {
     const key = val.slice(4);
-    if (BUILTIN[key] || key.indexOf('meting:') === 0) S.prefs.sources[key] = S.prefs.sources[key] === false;
+    if (BUILTIN[key] || key.indexOf('meting:') === 0) S.prefs.sources[key] = !srcOn(key);
     else return;
     ls.set('prefs', S.prefs);
     if (S.view === 'search' && S.search.q) runSearch(true);
