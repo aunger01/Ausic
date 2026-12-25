@@ -1,0 +1,32 @@
+{
+  "name": "Ausic Player",
+  "short_name": "Ausic",
+  "description": "Your Music, Your Way. — 纯静态个人音乐播放器，在线搜索、自定义音源、本地音乐、歌词与电台。",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eef0f6",
+  "theme_color": "#ff7a45",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

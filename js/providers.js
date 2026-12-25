@@ -1,0 +1,341 @@
+/* providers.js — 在线音源的纯前端适配层
+ *   内置：网易云 / QQ 音乐（搜索·取链·歌词都走带 CORS 的公共接口，无需自建后端）
+ *   自定义：用户自己填的 Meting 兼容服务
+ * 对外暴露 window.MusicProviders
+ */
+(function (global) {
+  'use strict';
+
+  const VKEYS = 'https://api.vkeys.cn/v2/music';
+  const QIJIEYA = 'https://api.qijieya.cn/meting/';
+  const LRCLIB = 'https://lrclib.net/api';
+  const GD = 'https://music-api.gdstudio.xyz/api.php'; // 备用公共接口（搜索 / 取链，网易云可用）
+  const OIAPI = 'https://oiapi.net/api/Kuwo';         // 酷我搜索（只给搜索列表，不给直链）
+
+  /* ---------------- 基础工具 ---------------- */
+
+  function enc(s) { return encodeURIComponent(String(s == null ? '' : s)); }
+
+  // http → https（避免 https 页面里的混合内容拦截）；本机 / 局域网地址保持原样，它们没有 TLS
+  function https(u) {
+    if (!u) return '';
+    return String(u).replace(/^http:\/\/(?!localhost\b|127\.|0\.0\.0\.0|[10]\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i, 'https://');
+  }
+
+  function coverOf(u) {
+    u = https(u);
+    if (!u) return '';
+    if (/music\.126\.net/.test(u) && !/[?&]param=/.test(u)) u += '?param=240y240';
+    return u;
+  }
+
+  async function fetchWithTimeout(url, opts) {
+    opts = opts || {};
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeout || 12000);
+    try {
+      const init = Object.assign({}, opts, { signal: ctrl.signal });
+      delete init.timeout;
+      return await fetch(url, init);
+    } finally { clearTimeout(timer); }
+  }
+
+  async function getText(url, opts) {
+    const res = await fetchWithTimeout(url, opts);
+    if (!res.ok) throw new Error('接口返回 HTTP ' + res.status);
+    return await res.text();
+  }
+
+  async function getJSON(url, opts) {
+    const text = await getText(url, opts);
+    try { return JSON.parse(text); }
+    catch (e) { throw new Error('接口返回的不是 JSON'); }
+  }
+
+  function parseDur(v) {
+    if (v == null) return null;
+    if (typeof v === 'number') return isFinite(v) ? Math.round(v) : null;
+    const s = String(v).trim();
+    if (/^\d+(\.\d+)?$/.test(s)) return Math.round(parseFloat(s));
+    let m = s.match(/(\d+)\s*分\s*(\d+)?\s*秒?/);
+    if (m) return (+m[1]) * 60 + (m[2] ? +m[2] : 0);
+    m = s.match(/^(\d+):(\d{1,2})$/);
+    if (m) return (+m[1]) * 60 + (+m[2]);
+    return null;
+  }
+
+  function fmtInterval(sec) {
+    if (!sec) return '';
+    const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function shortQuality(q) {
+    q = String(q || '');
+    if (/臻音|母带|超清|Hi-Res/i.test(q)) return '臻品';
+    if (/无损|SQ/i.test(q)) return '无损';
+    if (/试听/.test(q)) return '试听';
+    if (/HQ|高品/i.test(q)) return 'HQ';
+    return '';
+  }
+
+  function firstArtist(a) {
+    return String(a || '').split(/\s*[\/、,&]\s*|\s+feat\.?\s+/i)[0].trim();
+  }
+
+  async function gdSearch(source, q, page, limit) {
+    const d = await getJSON(`${GD}?types=search&source=${enc(source)}&name=${enc(q)}&count=${limit || 20}&pages=${page || 1}`, { timeout: 6000 });
+    if (!Array.isArray(d)) throw new Error('备用搜索接口返回格式不认识');
+    return d;
+  }
+
+  /* ---------------- 内置：网易云 ---------------- */
+
+  const netease = {
+    id: 'netease', name: '网易云', tone: 'wy',
+    async search(q, page, limit) {
+      try {
+        const d = await getJSON(`${VKEYS}/netease?word=${enc(q)}&page=${page || 1}&num=${limit || 20}`);
+        if (!d || d.code !== 200 || !Array.isArray(d.data)) throw new Error((d && d.message) || '网易云搜索失败');
+        return d.data.map((s) => ({
+          key: 'netease:' + s.id,
+          source: 'netease', id: String(s.id), mid: String(s.id),
+          title: s.song || '未知歌曲',
+          artist: String(s.singer || '未知歌手').split('/').map(x => x.trim()).join(' / '),
+          album: s.album || '',
+          cover: coverOf(s.cover),
+          quality: s.quality || '', qtag: shortQuality(s.quality),
+          tier: '', dur: null,
+        }));
+      } catch (e1) {
+        // 主接口失败（被限流 / 网络不通）→ 换 gdstudio 备用；备用也失败就把主错误抛出去
+        try {
+          const arr = await gdSearch('netease', q, page, limit);
+          return arr.map((it) => ({
+            key: 'netease:' + (it.url_id || it.id),
+            source: 'netease', id: String(it.url_id || it.id), mid: String(it.url_id || it.id),
+            title: it.name || '未知歌曲',
+            artist: Array.isArray(it.artist) ? it.artist.join(' / ') : String(it.artist || '未知歌手'),
+            album: it.album || '',
+            cover: '',
+            quality: '', qtag: '',
+            tier: '', dur: parseDur(it.duration),
+          }));
+        } catch (e2) { throw e1; }
+      }
+    },
+
+    async stream(track) {
+      const id = enc(track.id);
+      let netErr = null;
+      try {
+        const res = await fetchWithTimeout(`${QIJIEYA}?type=url&id=${id}&server=netease`, { redirect: 'follow' });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ct.indexOf('audio') === 0 && res.url) {
+          return { url: res.url, quality: '标准 128k', verified: true, via: 'qijieya' };
+        }
+        // 200 + text/html 空体：这首歌需要会员 / 已下架，拿不到直链
+        const err = new Error('网易云没有给出这首歌的直链（需要会员或已下架）');
+        err.code = 'NOLINK';
+        throw err;
+      } catch (e) {
+        if (e && e.code === 'NOLINK') throw e;
+        netErr = e; // 网络层失败，先试备用取链，再试「外链直跳」
+      }
+      // 备用：gdstudio 取链（直接返回 mp3 地址）
+      try {
+        const g = await getJSON(`${GD}?types=url&source=netease&id=${id}&br=320`, { timeout: 10000 });
+        if (g && g.url) return { url: https(g.url), quality: '高品质 320k', verified: true, via: 'gdstudio' };
+      } catch (e) { /* 落到外链 */ }
+      // 外链：无法预检，直接交给 <audio>，失败会走 error 事件
+      return {
+        url: 'https://music.163.com/song/media/outer/url?id=' + id,
+        quality: '标准 128k', verified: false, via: 'outer',
+      };
+    },
+
+    async lyric(track) {
+      const id = enc(track.id);
+      // 1) vkeys 歌词（带翻译）
+      try {
+        const d = await getJSON(`${VKEYS}/netease/lyric?id=${id}`);
+        if (d && d.code === 200 && d.data && d.data.lrc) {
+          return { lrc: d.data.lrc, trans: d.data.trans || '', via: 'vkeys' };
+        }
+      } catch (e) { /* 继续降级 */ }
+      // 2) qijieya meting 歌词（纯文本）
+      try {
+        const text = await getText(`${QIJIEYA}?type=lrc&id=${id}&server=netease`);
+        if (text && /\[\d{1,3}:\d{1,2}/.test(text)) return { lrc: text, trans: '', via: 'qijieya' };
+      } catch (e) { /* 继续降级 */ }
+      // 3) lrclib
+      return await lrclibLyric(track);
+    },
+  };
+
+  /* ---------------- 内置：QQ 音乐 ---------------- */
+
+  const tencent = {
+    id: 'tencent', name: 'QQ 音乐', tone: 'tx',
+    async search(q, page, limit) {
+      const d = await getJSON(`${VKEYS}/tencent?word=${enc(q)}&page=${page || 1}&num=${limit || 20}`);
+      if (!d || d.code !== 200 || !Array.isArray(d.data)) throw new Error((d && d.message) || 'QQ 音乐搜索失败');
+      return d.data.map((s) => {
+        const mid = s.mid || String(s.id);
+        const dur = parseDur(s.interval);
+        // 注：vkeys 搜索结果的 pay 字段时准时不准（同一首歌 num=4 给「付费」、num=20 给「免费」），不能当依据
+        const tier = '';
+        return {
+          key: 'tencent:' + mid,
+          source: 'tencent', id: String(s.id), mid: String(mid),
+          title: s.song + (s.subtitle ? ' ' + s.subtitle : ''),
+          artist: s.singer || '未知歌手',
+          album: s.album || '',
+          cover: coverOf(s.cover),
+          quality: s.quality || '', qtag: shortQuality(s.quality),
+          tier, dur,
+        };
+      });
+    },
+
+    async stream(track) {
+      const d = await getJSON(`${VKEYS}/tencent?id=${enc(track.id)}&mid=${enc(track.mid)}`);
+      if (!d || d.code !== 200 || !d.data || !d.data.url) {
+        // vkeys 对拿不到直链的 QQ 曲目固定回 503「系统运行错误」（实测同一首每次都是 503，多是会员曲），重试无意义
+        const why = d && d.code === 503 ? '接口 503，多半是会员曲' : ((d && d.message) || '接口没有返回链接');
+        const err = new Error('QQ 音乐没给直链（' + why + '）');
+        err.code = 'NOLINK';
+        throw err;
+      }
+      const x = d.data;
+      const kbps = Number(x.kbps) || 0;
+      const trial = /试听/.test(x.quality || '') || (kbps > 0 && kbps < 100);
+      return {
+        url: https(x.url),
+        quality: trial ? `试听 ${kbps}kbps` : (kbps ? `高品质 ${kbps}kbps` : '标准'),
+        trial, verified: true, via: 'vkeys',
+      };
+    },
+
+    async lyric(track) {
+      try {
+        const d = await getJSON(`${VKEYS}/tencent/lyric?id=${enc(track.id)}&mid=${enc(track.mid)}`);
+        if (d && d.code === 200 && d.data && d.data.lrc) {
+          return { lrc: d.data.lrc, trans: d.data.trans || '', via: 'vkeys' };
+        }
+      } catch (e) { /* 降级 */ }
+      return await lrclibLyric(track);
+    },
+  };
+
+  /* ---------------- 内置：酷我（仅搜索，取链交给洛雪脚本） ---------------- */
+
+  const kuwo = {
+    id: 'kuwo', name: '酷我', tone: 'kw', needsLx: true,
+    async search(q, page, limit) {
+      const d = await getJSON(`${OIAPI}?msg=${enc(q)}&page=${page || 1}&limit=${limit || 20}`);
+      if (!d || Number(d.code) !== 1 || !d.data || !Array.isArray(d.data.items)) {
+        throw new Error((d && d.message) || '酷我搜索失败');
+      }
+      return d.data.items.map((s, i) => {
+        const rid = String(s.rid || '').replace(/^MUSIC_/i, '');
+        const types = Array.isArray(s.types) ? s.types : [];
+        const best = types.slice().sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))[0];
+        return {
+          key: 'kuwo:' + (rid || i),
+          source: 'kuwo', id: rid || String(i), mid: rid || String(i), hash: s.rid || '',
+          title: s.song || '未知歌曲',
+          artist: String(s.singer || '未知歌手').split(/\s*[&、\/]\s*/).map((x) => x.trim()).filter(Boolean).join(' / '),
+          album: s.album || '',
+          cover: coverOf(s.picture),
+          quality: best ? [best.format, best.bitrate ? best.bitrate + 'k' : ''].filter(Boolean).join(' ') : '',
+          qtag: best && Number(best.bitrate) >= 1000 ? '无损' : '',
+          tier: '', dur: parseDur(s.time),
+        };
+      });
+    },
+
+    // 酷我没有可用的公开取链接口：必须由报名了 kw 的洛雪脚本给直链
+    async stream() {
+      const err = new Error('酷我没有内置取链');
+      err.code = 'NEED_LX';
+      throw err;
+    },
+
+    async lyric(track) {
+      // oiapi 详情不带歌词，直接用 lrclib 按歌名 + 歌手查
+      return await lrclibLyric(track);
+    },
+  };
+
+  /* ---------------- lrclib（通用歌词兜底） ---------------- */
+
+  async function lrclibLyric(track) {
+    const title = String(track.title || '').replace(/\s*[\(（\[【].*?[\)）\]】]\s*/g, ' ').trim();
+    const artist = firstArtist(track.artist);
+    if (!title) throw new Error('没有歌名，无法查询歌词');
+    const url = `${LRCLIB}/search?track_name=${enc(title)}&artist_name=${enc(artist)}`;
+    const d = await getJSON(url);
+    if (!Array.isArray(d) || !d.length) throw new Error('lrclib 没有收录这首歌的歌词');
+    const hit = d.find((x) => x.syncedLyrics) || d.find((x) => x.plainLyrics) || d[0];
+    const lrc = hit.syncedLyrics || '';
+    if (lrc) return { lrc, trans: '', via: 'lrclib' };
+    // 只有纯文本：按 4 秒一行摊平，至少能看
+    const plain = (hit.plainLyrics || '').split(/\r?\n/).filter(Boolean);
+    if (!plain.length) throw new Error('lrclib 只有空歌词');
+    const fake = plain.map((line, i) => `[${String(Math.floor(i * 4 / 60)).padStart(2, '0')}:${String(i * 4 % 60).padStart(2, '0')}.00]${line}`).join('\n');
+    return { lrc: fake, trans: '', via: 'lrclib-plain' };
+  }
+
+  /* ---------------- 自定义：Meting 兼容服务 ---------------- */
+
+  function metingProvider(cs) {
+    const base = /\/$/.test(cs.base) ? cs.base : cs.base + '/';
+    const server = cs.server || 'netease';
+    return {
+      id: 'meting:' + cs.id, name: cs.name || 'Meting 音源', tone: 'cus', custom: true, server,
+      async search(q, page, limit) {
+        const d = await getJSON(`${base}?type=search&id=${enc(q)}&limit=${limit || 20}&server=${enc(server)}`);
+        const arr = Array.isArray(d) ? d : (d && Array.isArray(d.data) ? d.data : null);
+        if (!arr) throw new Error((d && (d.error || d.message)) || '接口返回格式不认识');
+        const list = arr.map((it, i) => {
+          const url = it.url || it.src || it.link || '';
+          const id = String(it.id || it.songid || it.songmid || it.mid || ('p' + (page || 1) + '_' + i));
+          return {
+            key: `meting:${cs.id}:${id}:${i}`,
+            source: 'meting', csId: cs.id, id,
+            title: it.title || it.name || it.song || '未知歌曲',
+            artist: it.author || it.artist || it.singer || '未知歌手',
+            album: it.album || '',
+            cover: coverOf(it.pic || it.cover || it.img || ''),
+            quality: it.level || it.quality || '', qtag: '',
+            tier: '', dur: parseDur(it.duration || it.interval || it.time),
+            _apiUrl: url, _lrcUrl: it.lrc || it.lyric || '',
+          };
+        });
+        return list;
+      },
+      async stream(track) {
+        if (track._apiUrl) {
+          // 有的 Meting 搜索直接给可播地址；有的是 ?type=url 端点，<audio> 跟 302 也行
+          return { url: https(track._apiUrl), quality: '自定义音源', verified: false, via: 'meting' };
+        }
+        const u = `${base}?type=url&id=${enc(track.id)}&server=${enc(server)}`;
+        return { url: u, quality: '自定义音源', verified: false, via: 'meting' };
+      },
+      async lyric(track) {
+        const url = track._lrcUrl || `${base}?type=lrc&id=${enc(track.id)}&server=${enc(server)}`;
+        const text = await getText(url);
+        if (!text || !/\[\d{1,3}:\d{1,2}/.test(text)) throw new Error('没有拿到歌词');
+        return { lrc: text, trans: '', via: 'meting' };
+      },
+    };
+  }
+
+  global.MusicProviders = {
+    BUILTIN: { netease, tencent, kuwo },
+    ORDER: ['netease', 'tencent', 'kuwo'],
+    metingProvider, lrclibLyric,
+    helpers: { enc, https, coverOf, parseDur, fmtInterval, shortQuality, firstArtist, fetchWithTimeout, getText, getJSON },
+  };
+})(window);

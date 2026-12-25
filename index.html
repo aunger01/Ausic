@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Ausic Player</title>
+<meta name="description" content="Ausic — Aunger Music. Your Music, Your Way. 纯静态个人音乐播放器：在线搜索、自定义音源、本地音乐、歌词与电台。">
+<meta name="theme-color" content="#ff7a45">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Ausic">
+<script>
+/* 主题：在样式渲染前就定好，避免深色模式下闪白。值：auto / light / dark
+   内嵌在 Aunger OS 里时，宿主用 #theme=dark|light 传当前 OS 主题（hash 不进请求，离线缓存按无 hash 命中），
+   随后变更走 postMessage({type:'xz-theme', theme})；此时不写 localStorage，跟随 OS 而变。 */
+(function () {
+  var saved = 'auto';
+  try { saved = JSON.parse(localStorage.getItem('aunger-music:v1:theme') || '"auto"'); } catch (e) {}
+  if (saved !== 'light' && saved !== 'dark') saved = 'auto';
+  // 用户在「设置」里显式选过深浅色时，显式偏好优先；默认自动，跟随系统 / OS 主题
+  try {
+    var ac = JSON.parse(localStorage.getItem('aunger-music:v1:accent') || '"orange"');
+    document.documentElement.dataset.accent = ['orange','green','red','yellow','blue','mono'].indexOf(ac) >= 0 ? ac : 'orange';
+  } catch (e) { document.documentElement.dataset.accent = 'orange'; }
+  if (saved !== 'auto') { document.documentElement.dataset.theme = saved; return; }
+  var m = /(?:^|[#&])theme=(dark|light)(?:&|$)/.exec(location.hash || '');
+  if (m) { document.documentElement.dataset.theme = m[1]; document.documentElement.dataset.osTheme = '1'; return; }
+  document.documentElement.dataset.theme = 'auto';
+})();
+</script>
+<link rel="stylesheet" href="style.css?v=20261225-2">
+</head>
+<body>
+<div class="stage">
+  <div class="win" id="win">
+
+    <!-- ============ 顶栏 ============ -->
+    <header class="topbar">
+      <div class="brand">
+        <img class="app-logo" src="icon-192.png?v=20261225-2" alt="" aria-hidden="true">
+        <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
+      </div>
+      <div class="mobile-top-title" aria-hidden="true">我的</div>
+
+      <form class="searchbox" id="search-form" role="search" autocomplete="off">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.6"/><path d="m20 20-3.7-3.7"/></svg>
+        <input id="q" type="search" placeholder="搜索歌曲 / 歌手 / 专辑，回车搜索" enterkeyhint="search" spellcheck="false">
+        <button type="button" class="q-clear" id="q-clear" title="清空" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg>
+        </button>
+      </form>
+
+      <div class="top-right">
+        <button type="button" class="icon-btn top-settings" id="btn-settings" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ============ 主体 ============ -->
+    <div class="body">
+      <nav class="sidebar" id="sidebar" aria-label="侧栏导航"></nav>
+      <main class="main" id="main"></main>
+      <aside class="rail" id="rail" aria-label="歌词与播放队列">
+        <div class="rail-tabs">
+          <button type="button" class="rail-tab on" data-tab="lyric">歌词</button>
+          <button type="button" class="rail-tab" data-tab="queue">播放队列 <span class="cnt" id="queue-count">0</span></button>
+          <button type="button" class="rail-close" id="rail-close" title="收起">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="rail-np">
+          <div class="np-cover" id="np-cover"></div>
+          <div class="np-info">
+            <div class="np-title" id="np-title">未在播放</div>
+            <div class="np-artist" id="np-artist">从搜索或本地导入开始</div>
+            <div class="np-badges" id="np-badges"></div>
+          </div>
+        </div>
+        <div class="rail-body" id="rail-lyric">
+          <div class="lyrics" id="lyrics"><div class="lyrics-inner" id="lyrics-inner"></div></div>
+        </div>
+        <div class="rail-body queue-wrap" id="rail-queue" hidden>
+          <div class="queue-head"><span id="queue-sum">按播放顺序</span><button type="button" id="queue-clear">清空</button></div>
+          <div class="queue" id="queue"></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ============ 底部播放条 ============ -->
+    <footer class="player">
+      <div class="p-track" id="p-open-npv" role="button" tabindex="0" title="展开正在播放">
+        <div class="p-cover" id="p-cover"></div>
+        <div class="p-meta">
+          <div class="p-title" id="p-title">未在播放</div>
+          <div class="p-artist" id="p-artist">选一首歌开始</div>
+        </div>
+        <button type="button" class="icon-btn" id="p-fav" title="收藏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 20.2s-7.4-4.4-9.4-9.1C1.2 7.7 3.4 4.5 6.8 4.5c2 0 3.7 1.1 5.2 3 1.5-1.9 3.2-3 5.2-3 3.4 0 5.6 3.2 4.2 6.6-2 4.7-9.4 9.1-9.4 9.1Z"/></svg>
+        </button>
+      </div>
+
+      <div class="p-btns">
+        <button type="button" class="icon-btn" id="p-mode" title="列表循环"></button>
+        <button type="button" class="icon-btn" id="p-prev" title="上一首">
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5.2" width="2.3" height="13.6" rx="1"/><path d="M19.2 6.1v11.8a.8.8 0 0 1-1.2.7L9.4 12.7a.8.8 0 0 1 0-1.4L18 5.4a.8.8 0 0 1 1.2.7Z"/></svg>
+        </button>
+        <button type="button" class="p-play" id="p-play" title="播放 / 暂停"></button>
+        <button type="button" class="icon-btn" id="p-next" title="下一首">
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="15.7" y="5.2" width="2.3" height="13.6" rx="1"/><path d="M4.8 6.1v11.8a.8.8 0 0 0 1.2.7l8.6-5.9a.8.8 0 0 0 0-1.4L6 5.4a.8.8 0 0 0-1.2.7Z"/></svg>
+        </button>
+        <button type="button" class="icon-btn p-lyric" id="p-lyric" title="歌词">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h11"/></svg>
+        </button>
+      </div>
+
+      <div class="p-progress">
+        <span class="tnum" id="p-cur">0:00</span>
+        <div class="p-bar" id="p-bar">
+          <div class="p-bar-fill" id="p-fill"></div>
+          <div class="p-bar-knob" id="p-knob"></div>
+        </div>
+        <span class="tnum" id="p-dur">0:00</span>
+      </div>
+
+      <div class="p-vol">
+        <button type="button" class="icon-btn" id="p-mute" title="静音">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.2 6.6 8.8H3.4v6.4h3.2L11 18.8z" fill="currentColor" stroke="none"/><path d="M15.2 9a4.4 4.4 0 0 1 0 6"/><path d="M18 6.2a8.4 8.4 0 0 1 0 11.6"/></svg>
+        </button>
+        <div class="p-vbar" id="p-vbar">
+          <div class="p-vfill" id="p-vfill"></div>
+          <div class="p-vknob" id="p-vknob"></div>
+        </div>
+      </div>
+    </footer>
+
+    <!-- ============ 窄屏横向导航 ============ -->
+    <nav class="mobile-nav" id="mobile-nav"></nav>
+
+    <!-- ============ 沉浸式「正在播放」 ============ -->
+    <section class="npv" id="npv" aria-hidden="true" aria-label="正在播放">
+      <div class="npv-bg" id="npv-bg"></div>
+      <header class="npv-top">
+        <button type="button" class="icon-btn" id="npv-back" title="收起（Esc）" aria-label="收起正在播放">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="npv-top-txt"><span>正在播放</span><b id="npv-top-title">未在播放</b></div>
+        <button type="button" class="icon-btn" id="npv-more" title="更多操作" aria-label="更多操作">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+        </button>
+      </header>
+      <div class="npv-main">
+        <div class="npv-art">
+          <div class="npv-cover" id="npv-cover"></div>
+          <div class="npv-meta">
+            <div class="npv-title" id="npv-title">未在播放</div>
+            <div class="npv-artist" id="npv-artist">选一首歌开始</div>
+            <div class="npv-badges" id="npv-badges"></div>
+            <button type="button" class="icon-btn npv-fav-abs" id="npv-fav" title="收藏" aria-label="收藏"></button>
+          </div>
+        </div>
+        <div class="npv-lyr-pane">
+          <div class="npv-lyr-head">歌词</div>
+          <div id="npv-lyr-slot"></div>
+        </div>
+      </div>
+      <footer class="npv-foot">
+        <div class="npv-prog">
+          <span class="tnum" id="npv-cur">0:00</span>
+          <div class="p-bar" id="npv-bar"><div class="p-bar-fill" id="npv-fill"></div><div class="p-bar-knob" id="npv-knob"></div></div>
+          <span class="tnum" id="npv-dur">0:00</span>
+        </div>
+        <div class="npv-btns">
+          <button type="button" class="icon-btn" id="npv-mode" title="播放模式" aria-label="播放模式"></button>
+          <button type="button" class="icon-btn" id="npv-prev" title="上一首" aria-label="上一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5.2" width="2.3" height="13.6" rx="1"/><path d="M19.2 6.1v11.8a.8.8 0 0 1-1.2.7L9.4 12.7a.8.8 0 0 1 0-1.4L18 5.4a.8.8 0 0 1 1.2.7Z"/></svg>
+          </button>
+          <button type="button" class="p-play" id="npv-play" title="播放 / 暂停" aria-label="播放或暂停"></button>
+          <button type="button" class="icon-btn" id="npv-next" title="下一首" aria-label="下一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="15.7" y="5.2" width="2.3" height="13.6" rx="1"/><path d="M4.8 6.1v11.8a.8.8 0 0 0 1.2.7l8.6-5.9a.8.8 0 0 0 0-1.4L6 5.4a.8.8 0 0 0-1.2.7Z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="npv-queue2" title="播放队列" aria-label="播放队列">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M4 12h16M4 17.5h7.4"/><circle cx="15.1" cy="17.4" r="2" fill="currentColor" stroke="none"/><path d="M17.1 17.4v-5.5l2.9-.8"/></svg>
+          </button>
+        </div>
+        <div class="npv-vol">
+          <button type="button" class="icon-btn" id="npv-mute" title="静音" aria-label="静音">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.2 6.6 8.8H3.4v6.4h3.2L11 18.8z" fill="currentColor" stroke="none"/><path d="M15.2 9a4.4 4.4 0 0 1 0 6"/><path d="M18 6.2a8.4 8.4 0 0 1 0 11.6"/></svg>
+          </button>
+          <div class="p-vbar" id="npv-vbar"><div class="p-vfill" id="npv-vfill"></div><div class="p-vknob" id="npv-vknob"></div></div>
+        </div>
+      </footer>
+    </section>
+  </div>
+</div>
+
+<!-- 隐藏的文件选择器 -->
+<input type="file" id="file-input" multiple hidden
+       accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg,.aac,.opus,.lrc,.txt">
+<input type="file" id="dir-input" webkitdirectory multiple hidden>
+<input type="file" id="lx-input" accept=".js,text/javascript" hidden>
+
+<!-- 弹层 -->
+<div class="modal" id="modal" aria-hidden="true">
+  <div class="modal-mask" data-close="1"></div>
+  <div class="modal-box" role="dialog" aria-modal="true">
+    <div class="modal-h"><b id="modal-title"></b>
+      <button type="button" class="icon-btn" data-close="1" title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" width="14" height="14"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/store.js?v=20261225-2"></script>
+<script src="js/providers.js?v=20261225-2"></script>
+<script src="js/lx.js?v=20261225-2"></script>
+<script src="js/radio.js?v=20261225-2"></script>
+<script src="js/app.js?v=20261225-2"></script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+</script>
+</body>
+</html>
