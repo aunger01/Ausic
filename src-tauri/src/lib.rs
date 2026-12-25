@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -171,6 +172,7 @@ fn has_valid_entry(state: &CacheState, key: &str) -> bool {
 
 /* ---------------- 原生文件对话框 ---------------- */
 
+#[cfg(desktop)]
 #[tauri::command]
 async fn pick_files(app: AppHandle, kind: String, multiple: bool) -> Result<Vec<String>, String> {
     let handle = app.clone();
@@ -217,6 +219,7 @@ async fn pick_files(app: AppHandle, kind: String, multiple: bool) -> Result<Vec<
         .collect())
 }
 
+#[cfg(desktop)]
 fn collect_media(dir: &Path, depth: u8, out: &mut Vec<String>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for ent in rd.flatten() {
@@ -245,6 +248,7 @@ fn collect_media(dir: &Path, depth: u8, out: &mut Vec<String>) {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 async fn pick_folder(app: AppHandle) -> Result<Vec<String>, String> {
     let handle = app.clone();
@@ -261,6 +265,19 @@ async fn pick_folder(app: AppHandle) -> Result<Vec<String>, String> {
     collect_media(&dir, 3, &mut out);
     out.sort();
     Ok(out)
+}
+
+// Android / iOS 壳：桌面桥接不启用，真被调用时明确报错（移动端文件选择走页面自己的 <input type=file>）
+#[cfg(mobile)]
+#[tauri::command]
+async fn pick_files(_app: AppHandle, _kind: String, _multiple: bool) -> Result<Vec<String>, String> {
+    Err("仅桌面客户端支持原生文件对话框".into())
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn pick_folder(_app: AppHandle) -> Result<Vec<String>, String> {
+    Err("仅桌面客户端支持原生文件夹对话框".into())
 }
 
 #[tauri::command]
