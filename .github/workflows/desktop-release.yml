@@ -1,0 +1,78 @@
+# 打 tag（v*）即云端构建 Windows / macOS（双芯片通用包）/ Linux 三端安装包，挂到 Draft Release。
+# 自用不签名：Windows 首次运行点「仍要运行」，macOS 在 系统设置 → 隐私与安全性 → 仍要打开。
+name: Desktop Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            args: ''
+          - platform: windows-latest
+            args: ''
+          - platform: macos-latest
+            # Apple Silicon runner 上交叉编 Intel，合成通用包
+            args: '--target universal-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and attach to Draft Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+          releaseName: 'Ausic Desktop ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}'
+          releaseBody: |
+            未签名自用构建（Windows / macOS 通用包 / Linux）。
+
+            - **Windows**：SmartScreen 提示时点「更多信息 → 仍要运行」
+            - **macOS**：系统设置 → 隐私与安全性 → 「仍要打开」，或 `xattr -dr com.apple.quarantine /Applications/Ausic.app`
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

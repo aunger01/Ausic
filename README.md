@@ -26,6 +26,16 @@ python3 -m http.server 8000
 
 > 建议走 HTTP 本地服务，不要用 `file://` 直接双击打开——本地文件协议下自定义音源脚本的请求会失败。
 
+## 桌面客户端（Tauri 2，可选）
+
+仓库同时带了一个 Tauri 2 外壳（`src-tauri/`），把现有静态站点原样嵌进桌面窗口，前端代码零改动。**未签名自用构建**，安装包由 GitHub Actions 云端产出，本地不需要装 Rust。
+
+- **下载**：到 Releases 取 `v*` 标签下的构建（Windows `.msi/.exe`、macOS 通用 `.dmg`、Linux `.AppImage/.deb`）
+- **发行**：推一个 `v*` 标签即触发 `.github/workflows/desktop-release.yml`，三端并行构建并挂到 Draft Release
+- **本地开发**（需 Rust + MSVC Build Tools，仅 Windows 目标需要）：`npm install` → `npm run dev` / `npm run build`
+- **未签名提示**：Windows 首次运行点「更多信息 → 仍要运行」；macOS 去「系统设置 → 隐私与安全性 → 仍要打开」
+- 打包前 `scripts/prepare-dist.mjs` 会把根目录静态资源复制到 `dist/` 供嵌入（不进版本库）
+
 ## 安装为应用
 
 已配 `manifest.json`、`sw.js` 与全套图标：
@@ -47,6 +57,10 @@ manifest.json         PWA 清单
 sw.js                 离线缓存（仅同源静态资源）
 icon-{192,512,1024}.png  圆角透明图标（沿用 AungerOS 复古电台原画）
 apple-touch-icon.png  180×180 无 alpha 满幅主屏图标
+package.json          Tauri CLI 开发依赖（仅桌面壳用，网页版不需要）
+scripts/prepare-dist.mjs  打包前复制静态资源到 dist/
+src-tauri/            Tauri 2 桌面壳（Rust 配置与各平台图标）
+.github/workflows/desktop-release.yml  打 tag 自动构建三端安装包
 ```
 
 ## 音源与隐私
