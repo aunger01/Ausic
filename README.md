@@ -35,10 +35,18 @@ python3 -m http.server 8000
 - **版本更新检测**：启动后自动比对 GitHub 最新正式 Release，也可在「设置 → 版本更新」手动检查；发现新版只提示并打开下载页，不静默安装
 - **无重复品牌**：窗口标题栏已有图标 + 名称，页面内左上角品牌在桌面壳里隐藏
 - **下载**：到 [Releases](https://github.com/aunger01/Ausic/releases) 取最新 `v*` 正式版（Windows `.msi/.exe`、macOS 通用 `.dmg`、Linux `.AppImage/.deb`）
-- **发行**：推一个 `v*` 标签即触发 `.github/workflows/desktop-release.yml`，三端并行构建并直接发布到 Release（更新检测依赖正式发布的 Release，不能是 Draft）
+- **发行**：推一个 `v*` 标签即触发 `.github/workflows/desktop-release.yml`，桌面三端 + Android / iOS 并行构建并直接发布到 Release（更新检测依赖正式发布的 Release，不能是 Draft）
 - **本地开发**（需 Rust + MSVC Build Tools，仅 Windows 目标需要）：`npm install` → `npm run dev` / `npm run build`
 - **未签名提示**：Windows 首次运行点「更多信息 → 仍要运行」；macOS 去「系统设置 → 隐私与安全性 → 仍要打开」
 - 打包前 `scripts/prepare-dist.mjs` 会把根目录静态资源复制到 `dist/` 供嵌入（不进版本库）
+
+### 手机端（Android APK / iOS 未签名 IPA）
+
+同一个 Tauri 壳也产出手机安装包，由同一条工作流自动构建并挂在同一个 Release：
+
+- **Android**：`Ausic-*-android-universal.apk`（arm64 + armv7，自签名 release 包，证书固定可覆盖升级），传到手机允许「安装未知应用」直接装；签名密钥保存在仓库 Secrets（`ANDROID_KEY_BASE64` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`），不入库
+- **iOS**：`Ausic-*-ios-unsigned.ipa` 未签名包（`scripts/build-ios.mjs` 关掉签名编出真机 `.app` 再按 IPA 规范打包），需用 AltStore / SideStore / Sideloadly 等以自有 Apple ID 重签后安装，不能上架 App Store
+- 手机壳里页面走原有的响应式移动端布局，`js/desktop.js` 与首帧脚本会识别 Android / iOS 而**不启用**桌面专属增强（原生对话框、离线缓存、更新卡片）；Android 上 `<input type=file>` 直接弹系统文件选择器，没有 Windows 的「上传到此站点」提示
 
 ## 安装为应用
 
@@ -64,8 +72,9 @@ icon-{192,512,1024}.png  圆角透明图标（沿用 AungerOS 复古电台原画
 apple-touch-icon.png  180×180 无 alpha 满幅主屏图标
 package.json          Tauri CLI 开发依赖（仅桌面壳用，网页版不需要）
 scripts/prepare-dist.mjs  打包前复制静态资源到 dist/
-src-tauri/            Tauri 2 桌面壳（Rust 配置与各平台图标）
-.github/workflows/desktop-release.yml  打 tag 自动构建三端安装包
+scripts/build-ios.mjs      macOS 上打 iOS 未签名 IPA（仅 CI 用）
+src-tauri/            Tauri 2 壳（Rust 配置与各平台图标；src-tauri/gen/ 由 CI 现场生成，不入库）
+.github/workflows/desktop-release.yml  打 tag 自动构建桌面三端 + Android APK + iOS IPA
 ```
 
 ## 音源与隐私

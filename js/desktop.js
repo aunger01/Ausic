@@ -1,10 +1,14 @@
 /* desktop.js — Tauri 桌面客户端桥接层
  * 纯网页 / 内嵌 Aunger OS 时 window.__TAURI_INTERNALS__ 不存在：这里立刻返回，AusicDesktop = null，
- * 之后 app.js 里所有桌面增强（原生文件对话框、离线缓存、更新检测）都不会启用，网页端行为与之前完全一致。 */
+ * 之后 app.js 里所有桌面增强（原生文件对话框、离线缓存、更新检测）都不会启用，网页端行为与之前完全一致。
+ * Android / iOS 壳里虽然也有 __TAURI_INTERNALS__，但界面走原有响应式移动端布局、文件选择用系统自带文件选择器，
+ * 同样不启用桌面增强（桌面壳专属的缓存落盘 / 更新卡片 / 原生对话框在手机上暂不开放）。 */
 (function () {
   'use strict';
   const TI = window.__TAURI_INTERNALS__;
-  if (!TI || typeof TI.invoke !== 'function') { window.AusicDesktop = null; return; }
+  const UA = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+  const isMobileShell = /Android|iPhone|iPad|iPod/i.test(UA);
+  if (!TI || isMobileShell || typeof TI.invoke !== 'function') { window.AusicDesktop = null; return; }
   const invoke = (cmd, args) => TI.invoke(cmd, args || {});
   const toBytes = (r) => {
     if (!r) return null;

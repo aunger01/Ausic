@@ -1,7 +1,10 @@
-# 打 tag（v*）即云端构建 Windows / macOS（双芯片通用包）/ Linux 三端安装包，并直接发布到正式 Release：
-# 客户端的「版本更新」检测读的是 GitHub 最新正式 Release，Draft 对它不可见（手动触发 runs 仍留 Draft 预览）。
-# 自用不签名：Windows 首次运行点「仍要运行」，macOS 在 系统设置 → 隐私与安全性 → 仍要打开。
-name: Desktop Build
+# 打 tag（v*）即云端构建 Windows / macOS（双芯片通用包）/ Linux 三端安装包，并同时尝试产出 Android APK 与 iOS 未签名 IPA，
+# 全部挂到同一个正式 Release：
+# - 客户端「版本更新」检测读的是 GitHub 最新正式 Release，Draft 对它不可见（手动触发 workflow_dispatch 仍留 Draft 预览）。
+# - Android：自签名 release APK（密钥放在仓库 Secrets：ANDROID_KEY_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD），手机直接安装。
+# - iOS：未签名 IPA，需用 AltStore / SideStore / Sideloadly 等工具以自有 Apple ID 重签后安装，无法上架 App Store。
+# - 桌面自用不签名：Windows 首次运行点「仍要运行」，macOS 在 系统设置 → 隐私与安全性 → 仍要打开。
+name: Ausic Build
 
 on:
   push:
@@ -68,14 +71,165 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
-          releaseName: "Ausic Desktop ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}"
+          releaseName: "Ausic ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}"
           releaseBody: |
-            未签名自用构建（Windows / macOS 通用包 / Linux）。
+            自用构建：Windows / macOS 通用包 / Linux 安装包 + Android APK + iOS 未签名 IPA。
 
             - **Windows**：SmartScreen 提示时点「更多信息 → 仍要运行」
             - **macOS**：系统设置 → 隐私与安全性 → 「仍要打开」，或 `xattr -dr com.apple.quarantine /Applications/Ausic.app`
+            - **Linux**：`.deb` / `.rpm` 直接安装；`.AppImage` 加执行权限后运行（需 WebKitGTK 4.1）
+            - **Android**：`Ausic-*-android-universal.apk` 传到手机直接安装（允许「安装未知应用」即可）；自签名证书固定，后续版本可覆盖安装
+            - **iOS**：`Ausic-*-ios-unsigned.ipa` 是未签名包，需用 AltStore / SideStore / Sideloadly 等工具以自有 Apple ID 重签后安装，不能上架 App Store
             - **桌面端更新**：应用内「设置 → 版本更新」会自动检测本页最新正式版并提示下载；覆盖安装保留本地歌单 / 收藏 / 离线缓存
           # tag 推送 → 直接发布正式版（更新检测可见）；手动 workflow_dispatch → 留 Draft 预览不对外
           releaseDraft: ${{ github.ref_type != 'tag' }}
           prerelease: false
           args: ${{ matrix.args }}
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK and SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          # 模板若声明了更新的 compileSdk / buildTools，提前装一份；失败也不阻断（AGP 会自行补齐）
+          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" > /dev/null 2>&1 || true
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: android
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Init Android project
+        run: npx tauri android init --ci --skip-targets-install
+
+      - name: Build Android APK (release, arm64 + armv7)
+        run: npx tauri android build --apk --ci --target aarch64 armv7
+
+      - name: Sign APK and collect
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "== built apks =="
+          find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -print
+          UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name '*unsigned*.apk' | head -n 1)
+          if [ -z "$UNSIGNED" ]; then echo "未找到未签名 APK"; exit 1; fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "build-tools: $BT"
+          echo "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/ausic-release.jks"
+          mkdir -p dist-mobile
+          VERSION=$(node -p "require('./package.json').version")
+          OUT="dist-mobile/Ausic-${VERSION}-android-universal.apk"
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/ausic-release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEY_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify --verbose "$OUT" | head -n 6
+          ls -l "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist-mobile/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if gh release view "$TAG" >/dev/null 2>&1; then break; fi
+            sleep 10
+          done
+          gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" dist-mobile/* --clobber
+
+  ios:
+    name: iOS Unsigned IPA
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    env:
+      # 仅占位：tauri ios init 需要一个 10 位 Team ID 生成 Xcode 工程；无签名构建用不到真实团队
+      APPLE_DEVELOPMENT_TEAM: ABCDE12345
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: ios
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build unsigned IPA
+        run: node scripts/build-ios.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: ios-artifacts/*.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if gh release view "$TAG" >/dev/null 2>&1; then break; fi
+            sleep 10
+          done
+          gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" ios-artifacts/*.ipa --clobber

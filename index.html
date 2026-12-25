@@ -18,9 +18,10 @@
    内嵌在 Aunger OS 里时，宿主用 #theme=dark|light 传当前 OS 主题（hash 不进请求，离线缓存按无 hash 命中），
    随后变更走 postMessage({type:'xz-theme', theme})；此时不写 localStorage，跟随 OS 而变。 */
 (function () {
-  // 桌面客户端（Tauri 壳）里页面铺满真窗口，不再画仿桌面的圆角框与留白
+  // 桌面客户端（Tauri 桌面壳）里页面铺满真窗口，不再画仿桌面的圆角框与留白；Android / iOS 壳按原移动端页面显示
   try {
-    if (window.__TAURI_INTERNALS__ || window.__TAURI__) document.documentElement.dataset.shell = 'desktop';
+    var ua = navigator.userAgent || '';
+    if ((window.__TAURI_INTERNALS__ || window.__TAURI__) && !/Android|iPhone|iPad|iPod/i.test(ua)) document.documentElement.dataset.shell = 'desktop';
   } catch (e) {}
   var saved = 'auto';
   try { saved = JSON.parse(localStorage.getItem('aunger-music:v1:theme') || '"auto"'); } catch (e) {}
@@ -36,7 +37,7 @@
   document.documentElement.dataset.theme = 'auto';
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261225-12">
+<link rel="stylesheet" href="style.css?v=20261225-13">
 </head>
 <body>
 <div class="stage">
@@ -45,7 +46,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="icon-192.png?v=20261225-12" alt="" aria-hidden="true">
+        <img class="app-logo" src="icon-192.png?v=20261225-13" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -224,13 +225,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261225-12"></script>
-<script src="js/providers.js?v=20261225-12"></script>
-<script src="js/lx.js?v=20261225-12"></script>
-<script src="js/radio.js?v=20261225-12"></script>
+<script src="js/store.js?v=20261225-13"></script>
+<script src="js/providers.js?v=20261225-13"></script>
+<script src="js/lx.js?v=20261225-13"></script>
+<script src="js/radio.js?v=20261225-13"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261225-12"></script>
-<script src="js/app.js?v=20261225-12"></script>
+<script src="js/desktop.js?v=20261225-13"></script>
+<script src="js/app.js?v=20261225-13"></script>
 <script>
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(function () {});

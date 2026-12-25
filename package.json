@@ -1,13 +1,14 @@
 {
   "name": "ausic-desktop",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Ausic Player desktop shell (Tauri 2) — frontend stays the zero-build static site in this repo",
   "scripts": {
     "prepare:dist": "node scripts/prepare-dist.mjs",
     "tauri": "tauri",
     "dev": "tauri dev",
-    "build": "tauri build"
+    "build": "tauri build",
+    "build:ios": "node scripts/build-ios.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1"
