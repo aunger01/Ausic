@@ -1,4 +1,5 @@
-# 打 tag（v*）即云端构建 Windows / macOS（双芯片通用包）/ Linux 三端安装包，挂到 Draft Release。
+# 打 tag（v*）即云端构建 Windows / macOS（双芯片通用包）/ Linux 三端安装包，并直接发布到正式 Release：
+# 客户端的「版本更新」检测读的是 GitHub 最新正式 Release，Draft 对它不可见（手动触发 runs 仍留 Draft 预览）。
 # 自用不签名：Windows 首次运行点「仍要运行」，macOS 在 系统设置 → 隐私与安全性 → 仍要打开。
 name: Desktop Build
 
@@ -61,7 +62,7 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and attach to Draft Release
+      - name: Build and attach to Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -73,6 +74,8 @@ jobs:
 
             - **Windows**：SmartScreen 提示时点「更多信息 → 仍要运行」
             - **macOS**：系统设置 → 隐私与安全性 → 「仍要打开」，或 `xattr -dr com.apple.quarantine /Applications/Ausic.app`
-          releaseDraft: true
+            - **桌面端更新**：应用内「设置 → 版本更新」会自动检测本页最新正式版并提示下载；覆盖安装保留本地歌单 / 收藏 / 离线缓存
+          # tag 推送 → 直接发布正式版（更新检测可见）；手动 workflow_dispatch → 留 Draft 预览不对外
+          releaseDraft: ${{ github.ref_type != 'tag' }}
           prerelease: false
           args: ${{ matrix.args }}

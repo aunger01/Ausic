@@ -77,6 +77,8 @@ html[data-shell="desktop"] .win{
   width:100%;height:100%;border:0;border-radius:0;box-shadow:none;
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
+/* 外层真窗口标题栏已有图标 + 应用名，隐藏页面内重复的左上角品牌；保留 188px 占位让搜索框仍然居中 */
+html[data-shell="desktop"] .brand{visibility:hidden}
 
 /* ---------- 顶栏 ---------- */
 .topbar{
@@ -193,6 +195,8 @@ html[data-shell="desktop"] .win{
 .pl-item:hover{background:rgba(var(--ink-rgb),.05);color:var(--ink)}
 .pl-item.on{background:rgba(var(--ink-rgb),.06);color:var(--ink);font-weight:600}
 .side-foot{margin-top:auto;padding:12px 10px 0;font-size:11px;color:var(--ink-3);line-height:1.5}
+/* 桌面壳里顶栏品牌已隐藏，侧栏底部的隐私说明换成品牌口号（网页端仍保留原说明） */
+.side-foot.dk-slogan{padding:14px 10px 4px;letter-spacing:.04em;font-weight:500}
 
 .mobile-nav{display:none}
 .mine-tabs,.mine-back,.detail-head{display:none}
@@ -1137,4 +1141,19 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   font-size:12px;color:var(--ink-3);
 }
 .import-restore .btn{height:32px;flex:none}
+
+/* ---------- 桌面客户端：离线缓存 / 版本更新（只有 Tauri 壳的设置页才会渲染这些节点） ---------- */
+.dk-opts{display:flex;gap:6px;flex-wrap:wrap}
+.dk-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dk-acts .btn{height:32px}
+.dk-acts .btn:disabled{opacity:.45;cursor:not-allowed}
+.card p.desc b{color:var(--ink);font-weight:620}
+.dk-cache-list{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;padding-right:2px}
+.dk-cache-row{
+  display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;
+  border:1px solid var(--line);border-radius:11px;background:var(--panel);
+}
+.dk-cache-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.dk-cache-main b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dk-cache-main small{font-size:11.5px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 

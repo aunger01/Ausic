@@ -28,10 +28,14 @@ python3 -m http.server 8000
 
 ## 桌面客户端（Tauri 2，可选）
 
-仓库同时带了一个 Tauri 2 外壳（`src-tauri/`），把现有静态站点原样嵌进桌面窗口，前端代码零改动。**未签名自用构建**，安装包由 GitHub Actions 云端产出，本地不需要装 Rust。
+仓库同时带了一个 Tauri 2 外壳（`src-tauri/`），把现有静态站点原样嵌进桌面窗口；**网页端行为完全不变**——桌面专属能力全部由 `js/desktop.js` 桥接，纯网页里它什么都不做。**未签名自用构建**，安装包由 GitHub Actions 云端产出，本地不需要装 Rust。
 
-- **下载**：到 Releases 取 `v*` 标签下的构建（Windows `.msi/.exe`、macOS 通用 `.dmg`、Linux `.AppImage/.deb`）
-- **发行**：推一个 `v*` 标签即触发 `.github/workflows/desktop-release.yml`，三端并行构建并挂到 Draft Release
+- **原生文件选择**：本地音乐（多选 / 选文件夹）、导入歌词、洛雪脚本、JSON / M3U 恢复都走系统原生对话框，不再出现浏览器「上传到此站点」的确认框，也不经网页上传
+- **离线缓存**：听过的在线歌曲由 Rust 后台落盘到系统缓存目录（默认上限 2 GB，可设 1 / 2 / 4 / 8 GB，超出按最久未播放自动清理），下次播放直接读本地、断网也能听；本地导入与电台直播流不进缓存。「设置 → 离线缓存」可查看占用、逐首删除或一键清空
+- **版本更新检测**：启动后自动比对 GitHub 最新正式 Release，也可在「设置 → 版本更新」手动检查；发现新版只提示并打开下载页，不静默安装
+- **无重复品牌**：窗口标题栏已有图标 + 名称，页面内左上角品牌在桌面壳里隐藏
+- **下载**：到 [Releases](https://github.com/aunger01/Ausic/releases) 取最新 `v*` 正式版（Windows `.msi/.exe`、macOS 通用 `.dmg`、Linux `.AppImage/.deb`）
+- **发行**：推一个 `v*` 标签即触发 `.github/workflows/desktop-release.yml`，三端并行构建并直接发布到 Release（更新检测依赖正式发布的 Release，不能是 Draft）
 - **本地开发**（需 Rust + MSVC Build Tools，仅 Windows 目标需要）：`npm install` → `npm run dev` / `npm run build`
 - **未签名提示**：Windows 首次运行点「更多信息 → 仍要运行」；macOS 去「系统设置 → 隐私与安全性 → 仍要打开」
 - 打包前 `scripts/prepare-dist.mjs` 会把根目录静态资源复制到 `dist/` 供嵌入（不进版本库）
@@ -52,6 +56,7 @@ js/store.js           IndexedDB（音频/歌词 Blob）+ localStorage（歌单/�
 js/providers.js       内置在线音源适配层 + Meting 歌单解析 + 自定义 Meting 服务
 js/lx.js              洛雪音源脚本浏览器端兼容层（实验性）
 js/radio.js           电台频道（在线电台 / 自定义电台 / 导入电台）
+js/desktop.js         桌面壳桥接层（仅 Tauri 壳内初始化；纯网页里是空操作）
 js/app.js             主界面、播放引擎、沉浸式播放页、设置与持久化
 manifest.json         PWA 清单
 sw.js                 离线缓存（仅同源静态资源）

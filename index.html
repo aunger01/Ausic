@@ -36,7 +36,7 @@
   document.documentElement.dataset.theme = 'auto';
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261225-10">
+<link rel="stylesheet" href="style.css?v=20261225-12">
 </head>
 <body>
 <div class="stage">
@@ -45,7 +45,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="icon-192.png?v=20261225-10" alt="" aria-hidden="true">
+        <img class="app-logo" src="icon-192.png?v=20261225-12" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -224,11 +224,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261225-10"></script>
-<script src="js/providers.js?v=20261225-10"></script>
-<script src="js/lx.js?v=20261225-10"></script>
-<script src="js/radio.js?v=20261225-10"></script>
-<script src="js/app.js?v=20261225-10"></script>
+<script src="js/store.js?v=20261225-12"></script>
+<script src="js/providers.js?v=20261225-12"></script>
+<script src="js/lx.js?v=20261225-12"></script>
+<script src="js/radio.js?v=20261225-12"></script>
+<!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
+<script src="js/desktop.js?v=20261225-12"></script>
+<script src="js/app.js?v=20261225-12"></script>
 <script>
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(function () {});

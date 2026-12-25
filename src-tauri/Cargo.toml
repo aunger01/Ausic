@@ -1,6 +1,6 @@
 [package]
 name = "ausic-desktop"
-version = "0.1.1"
+version = "0.2.0"
 description = "Ausic Player desktop client"
 authors = ["aunger01"]
 edition = "2021"
@@ -17,3 +17,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+# 只用于桌面壳的离线缓存下载与更新检测；用 rustls，不依赖系统 OpenSSL / 证书链
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset"] }
