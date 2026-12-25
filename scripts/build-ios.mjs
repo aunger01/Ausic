@@ -4,7 +4,7 @@
 // 仓库没有 Apple Developer 证书，Xcode 的 exportArchive 阶段必然失败；
 // 但 archive 阶段产出的 .app 是完整的。本脚本关闭代码签名、容忍导出失败，
 // 再把 .app 按 IPA 规范打进 Payload/ 目录，得到可交给 AltStore / SideStore / Sideloadly 重签的未签名包。
-// 用法：node scripts/build-ios.mjs   （产物：ios-artifacts/Ausic-<version>-ios-unsigned.ipa）
+// 用法：node scripts/build-ios.mjs   （产物：ios-artifacts/Ausic-<version>-ios.ipa）
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -153,7 +153,7 @@ function main() {
     mkdirSync(payload, { recursive: true });
     cpSync(app, join(payload, basename(app)), { recursive: true, dereference: false });
     mkdirSync(outDir, { recursive: true });
-    const ipa = join(outDir, `Ausic-${version}-ios-unsigned.ipa`);
+    const ipa = join(outDir, `Ausic-${version}-ios.ipa`);
     rmSync(ipa, { force: true });
     const zip = run('zip', ['-qry', ipa, 'Payload'], { cwd: stage });
     if (zip.status !== 0) fail('zip 打包 IPA 失败');
@@ -162,7 +162,7 @@ function main() {
     const listing = spawnSync('unzip', ['-l', ipa], { encoding: 'utf8' });
     const entries = listing.status === 0 ? listing.stdout || '' : '';
     if (!/Payload\/[^/]+\.app\/Info\.plist/.test(entries)) fail('IPA 结构异常：缺少 Payload/*.app/Info.plist');
-    console.log(`[ios] 未签名 IPA 已生成: ${ipa}（${size} 字节）`);
+    console.log(`[ios] IPA 已生成: ${ipa}（${size} 字节）`);
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
