@@ -4,6 +4,8 @@
 # - Android：自签名 release APK（密钥放在仓库 Secrets：ANDROID_KEY_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD），手机直接安装。
 # - iOS：未签名 IPA，需用 AltStore / SideStore / Sideloadly 等工具以自有 Apple ID 重签后安装，无法上架 App Store。
 # - 桌面自用不签名：Windows 首次运行点「仍要运行」，macOS 在 系统设置 → 隐私与安全性 → 仍要打开。
+# - 发布说明：所有任务跑完后由末尾的 notes 任务用 scripts/release-notes.mjs 生成并写回 Release 正文；
+#   发版前把面向用户的更新内容写进 release-notes/<tag>.md（内部实现不必写），未写时用两次 tag 间提交标题兜底。
 name: Ausic Build
 
 on:
@@ -72,15 +74,8 @@ jobs:
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
           releaseName: "Ausic ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}"
-          releaseBody: |
-            自用构建：Windows / macOS 通用包 / Linux 安装包 + Android APK + iOS 未签名 IPA。
-
-            - **Windows**：SmartScreen 提示时点「更多信息 → 仍要运行」
-            - **macOS**：系统设置 → 隐私与安全性 → 「仍要打开」，或 `xattr -dr com.apple.quarantine /Applications/Ausic.app`
-            - **Linux**：`.deb` / `.rpm` 直接安装；`.AppImage` 加执行权限后运行（需 WebKitGTK 4.1）
-            - **Android**：`Ausic-*-android-universal.apk` 传到手机直接安装（允许「安装未知应用」即可）；自签名证书固定，后续版本可覆盖安装
-            - **iOS**：`Ausic-*-ios-unsigned.ipa` 是未签名包，需用 AltStore / SideStore / Sideloadly 等工具以自有 Apple ID 重签后安装，不能上架 App Store
-            - **桌面端更新**：应用内「设置 → 版本更新」会自动检测本页最新正式版并提示下载；覆盖安装保留本地歌单 / 收藏 / 离线缓存
+          # 占位正文；全部平台构建完成后由末尾 notes 任务替换为「本次更新 + 下载与安装」
+          releaseBody: "构建产物上传中，发布说明稍后补齐。"
           # tag 推送 → 直接发布正式版（更新检测可见）；手动 workflow_dispatch → 留 Draft 预览不对外
           releaseDraft: ${{ github.ref_type != 'tag' }}
           prerelease: false
@@ -249,3 +244,35 @@ jobs:
           done
           gh release view "$TAG" >/dev/null
           gh release upload "$TAG" ios-artifacts/*.ipa --clobber
+
+  notes:
+    name: Release notes
+    # 等各平台产物都挂完再写正文；即使某个平台失败，也把已经产出的内容配上说明
+    needs: [build, android, ios]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 需要完整 tag 历史来取上一个 tag 兜底生成更新列表
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compose and apply release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if gh release view "$TAG" >/dev/null 2>&1; then break; fi
+            sleep 10
+          done
+          gh release view "$TAG" >/dev/null
+          node scripts/release-notes.mjs "$TAG" release-notes-out/body.md
+          gh release edit "$TAG" --notes-file release-notes-out/body.md

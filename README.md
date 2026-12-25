@@ -36,6 +36,7 @@ python3 -m http.server 8000
 - **无重复品牌**：窗口标题栏已有图标 + 名称，页面内左上角品牌在桌面壳里隐藏
 - **下载**：到 [Releases](https://github.com/aunger01/Ausic/releases) 取最新 `v*` 正式版（Windows `.msi/.exe`、macOS 通用 `.dmg`、Linux `.AppImage/.deb`）
 - **发行**：推一个 `v*` 标签即触发 `.github/workflows/desktop-release.yml`，桌面三端 + Android / iOS 并行构建并直接发布到 Release（更新检测依赖正式发布的 Release，不能是 Draft）
+- **发布说明**：发版前把面向用户的改动写进 `release-notes/<tag>.md`（如 `release-notes/v0.2.2.md`），内部实现不用写；构建完成后工作流自动生成并写回 Release 正文，末尾统一附 `release-notes/_footer.md` 的下载与安装说明。没写对应文件时用两次 tag 之间的提交标题兜底
 - **本地开发**（需 Rust + MSVC Build Tools，仅 Windows 目标需要）：`npm install` → `npm run dev` / `npm run build`
 - **未签名提示**：Windows 首次运行点「更多信息 → 仍要运行」；macOS 去「系统设置 → 隐私与安全性 → 仍要打开」
 - 打包前 `scripts/prepare-dist.mjs` 会把根目录静态资源复制到 `dist/` 供嵌入（不进版本库）
@@ -76,6 +77,8 @@ apple-touch-icon.png  180×180 无 alpha 满幅主屏图标
 package.json          Tauri CLI 开发依赖（仅桌面壳用，网页版不需要）
 scripts/prepare-dist.mjs  打包前复制静态资源到 dist/
 scripts/build-ios.mjs      macOS 上打 iOS 未签名 IPA（仅 CI 用）
+scripts/release-notes.mjs  生成 Release 发布说明正文（仅 CI 用）
+release-notes/        各版本发布说明（<tag>.md，面向用户）+ 通用下载安装说明 _footer.md
 src-tauri/            Tauri 2 壳（Rust 配置与各平台图标；src-tauri/gen/ 由 CI 现场生成，不入库）
 .github/workflows/desktop-release.yml  打 tag 自动构建桌面三端 + Android APK + iOS IPA
 ```
