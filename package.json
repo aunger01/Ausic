@@ -1,7 +1,7 @@
 {
   "name": "ausic-desktop",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Ausic Player desktop shell (Tauri 2) — frontend stays the zero-build static site in this repo",
   "scripts": {
     "prepare:dist": "node scripts/prepare-dist.mjs",

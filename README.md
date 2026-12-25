@@ -47,6 +47,9 @@ python3 -m http.server 8000
 - **Android**：`Ausic-*-android-universal.apk`（arm64 + armv7，自签名 release 包，证书固定可覆盖升级），传到手机允许「安装未知应用」直接装；签名密钥保存在仓库 Secrets（`ANDROID_KEY_BASE64` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`），不入库
 - **iOS**：`Ausic-*-ios-unsigned.ipa` 未签名包（`scripts/build-ios.mjs` 关掉签名编出真机 `.app` 再按 IPA 规范打包），需用 AltStore / SideStore / Sideloadly 等以自有 Apple ID 重签后安装，不能上架 App Store
 - 手机壳里页面走原有的响应式移动端布局，`js/desktop.js` 与首帧脚本会识别 Android / iOS 而**不启用**桌面专属增强（原生对话框、离线缓存、更新卡片）；Android 上 `<input type=file>` 直接弹系统文件选择器，没有 Windows 的「上传到此站点」提示
+- **应用图标**：`tauri ios init` / `tauri android init` 只铺模板默认的 Tauri 徽标；构建时会把仓库里的 `src-tauri/icons/ios`、`src-tauri/icons/android`（Ausic 复古电台 logo）覆盖进生成的工程并校验哈希，安装后的桌面图标才是 Ausic
+- **安全区**：手机壳里 WebView 铺到状态栏下面，页面按 `env(safe-area-inset-*)` 给顶栏 / 沉浸播放页 / 底部抽屉让出刘海与 Home 指示条，网页端 `env()` 为 0 不受影响
+- **返回手势**：只在手机壳内启用（纯网页 / Aunger OS 内嵌不写 history、不挂手势）——屏幕左边缘向右滑返回上一级；视图切换记入 WebView 历史，Android 系统返回手势 / 返回键逐级回退，返回按钮改为回退历史不重复压栈
 
 ## 安装为应用
 

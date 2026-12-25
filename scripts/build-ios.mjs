@@ -6,6 +6,7 @@
 // 再把 .app 按 IPA 规范打进 Payload/ 目录，得到可交给 AltStore / SideStore / Sideloadly 重签的未签名包。
 // 用法：node scripts/build-ios.mjs   （产物：ios-artifacts/Ausic-<version>-ios-unsigned.ipa）
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -33,6 +34,32 @@ export function disableCodeSigning(text) {
     next = next.replace(/(buildSettings\s*=\s*\{)/g, '$1\n\t\t\t\tCODE_SIGNING_ALLOWED = NO;');
   }
   return next;
+}
+
+const md5 = (file) => createHash('md5').update(readFileSync(file)).digest('hex');
+
+/** 把仓库里预生成的 iOS 图标（src-tauri/icons/ios/*.png）覆盖进 tauri ios init 生成的资产目录。
+ *  tauri ios init 只铺模板自带的默认图标（Tauri 徽标），不会读取 icons/ios；
+ *  必须在 init 之后、xcodebuild 之前覆盖 AppIcon.appiconset，安装到手机上的桌面图标才是 Ausic 的复古电台 logo。 */
+export function applyIosIcons(genAppleDir, iconsIosDir) {
+  const appIconDir = join(genAppleDir, 'Assets.xcassets', 'AppIcon.appiconset');
+  if (!existsSync(appIconDir)) throw new Error(`未找到 AppIcon.appiconset：${appIconDir}`);
+  const contents = JSON.parse(readFileSync(join(appIconDir, 'Contents.json'), 'utf8'));
+  const wanted = new Set();
+  for (const img of contents.images || []) if (img && img.filename) wanted.add(img.filename);
+  const copied = [];
+  for (const file of readdirSync(iconsIosDir)) {
+    if (!file.endsWith('.png')) continue;
+    cpSync(join(iconsIosDir, file), join(appIconDir, file));
+    copied.push(file);
+  }
+  if (!copied.includes('AppIcon-512@2x.png')) throw new Error('src-tauri/icons/ios 里缺少 AppIcon-512@2x.png');
+  const missing = [...wanted].filter((f) => !existsSync(join(appIconDir, f)));
+  if (missing.length) throw new Error(`Contents.json 引用的图标缺失：${missing.join(', ')}`);
+  if (md5(join(iconsIosDir, 'AppIcon-512@2x.png')) !== md5(join(appIconDir, 'AppIcon-512@2x.png'))) {
+    throw new Error('iOS 图标覆盖校验失败（AppIcon-512@2x.png 哈希不一致）');
+  }
+  return { appIconDir, copied };
 }
 
 /** 递归查找目录（限制深度，避免遍历 Xcode DerivedData 里的巨型缓存）。 */
@@ -87,6 +114,14 @@ function main() {
   const init = run(npx, ['tauri', 'ios', 'init', '--ci']);
   if (init.status !== 0) fail('tauri ios init 失败');
 
+  // 模板默认图标是 Tauri 徽标：init 之后立刻用仓库里的 Ausic 图标覆盖，再进 xcodebuild
+  try {
+    const { copied } = applyIosIcons(genDir, join(root, 'src-tauri/icons/ios'));
+    console.log(`[ios] 已写入 Ausic 图标 ${copied.length} 个 → gen/apple/Assets.xcassets/AppIcon.appiconset`);
+  } catch (err) {
+    fail(`写入 iOS 图标失败：${err.message}`);
+  }
+
   const projects = findDirs([genDir], (name) => name.endsWith('.xcodeproj'), 6)
     .map((dir) => join(dir, 'project.pbxproj'))
     .filter((file) => existsSync(file));
@@ -107,6 +142,10 @@ function main() {
   const app = pickAppBundle(apps);
   if (!app) fail('未找到真机 .app 产物，无法打包 IPA');
   console.log(`[ios] 选用 .app: ${app}`);
+  // actool 把 AppIcon 编成 CgBI PNG 放进 .app；缺了说明资产目录没编进去
+  const appIcon = join(app, 'AppIcon60x60@2x.png');
+  if (!existsSync(appIcon)) fail('真机 .app 内缺少 AppIcon60x60@2x.png（应用图标未编入）');
+  console.log(`[ios] 已编入应用图标: AppIcon60x60@2x.png（${statSync(appIcon).size} 字节）`);
 
   const stage = mkdtempSync(join(tmpdir(), 'ausic-ios-'));
   try {

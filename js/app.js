@@ -92,6 +92,8 @@
   /* 桌面端（>980px，与 style.css 窄屏断点互补）：侧栏主导航，无「我的」聚合页 */
   const DESKTOP_MQ = window.matchMedia ? window.matchMedia('(min-width: 981px)') : { matches: false };
   const isWide = () => !!DESKTOP_MQ.matches;
+  /* 手机壳（Tauri Android / iOS 安装包）：返回栈与左边缘右滑返回只在壳里启用，纯网页 / Aunger OS 内嵌不写 history、不挂手势 */
+  const MOBILE_SHELL = !!(window.__TAURI_INTERNALS__ && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
   /* ============================================================
    * 状态
@@ -2760,6 +2762,30 @@
     if (idx >= 0) playFrom(list, idx);
   }
 
+  /* 手机壳返回栈：视图切换记入 WebView 历史，Android 系统返回手势 / 返回键（WryActivity 走 goBack）才能逐级回退上一级；
+     返回按钮在壳里改为 history.back()，不回压重复层级。 */
+  let histReverting = false;   // popstate 回放中，switchView 不再压栈
+  let histRootView = null;     // 初始根视图（弹回无状态历史项时回到这里）
+  function histInit(v) {
+    if (!MOBILE_SHELL) return;
+    histRootView = v;
+    try { history.replaceState({ ausic: 1, view: v, tab: '' }, ''); } catch (e) {}
+  }
+  function histPush(v, tab) {
+    if (!MOBILE_SHELL || histReverting) return;
+    try { history.pushState({ ausic: 1, view: v, tab: tab || '' }, ''); } catch (e) {}
+  }
+  /* 返回上一级：沉浸播放 / 弹窗 / 抽屉优先收起，其次点页面当前的返回按钮（自定义电台回到它自己的 tab） */
+  function goBackLevel() {
+    if (S.npvOpen) { closeNpv(); return true; }
+    const modal = $('#modal');
+    if (modal && modal.classList.contains('show')) { closeModal(); return true; }
+    if (S.railOpen) { closeRail(); return true; }
+    const btn = document.querySelector('#main .mine-back-btn');
+    if (btn && btn.offsetParent !== null) { btn.click(); return true; }
+    return false;
+  }
+
   function switchView(v, tab) {
     if (v === 'mine' && isWide()) v = 'search'; // 桌面端没有「我的」聚合页
     const prev = S.view;
@@ -2770,6 +2796,7 @@
     closeRail();
     renderShellNav();
     renderMain();
+    histPush(v, tab);
     $('#main').scrollTop = 0;
   }
 
@@ -2822,7 +2849,11 @@
       const actEl = t.closest('[data-act]');
       if (actEl && handleAction(actEl.dataset.act, actEl, e)) return;
       const viewEl = t.closest('[data-view]');
-      if (viewEl) { switchView(viewEl.dataset.view, viewEl.dataset.tab); return; }
+      if (viewEl) {
+        // 手机壳里返回按钮直接回退 WebView 历史（上一级就是历史里的上一条），不再往栈里多压一层
+        if (MOBILE_SHELL && viewEl.closest('.mine-back-btn') && history.state && history.state.ausic) { history.back(); return; }
+        switchView(viewEl.dataset.view, viewEl.dataset.tab); return;
+      }
       const chipEl = t.closest('[data-chip]');
       if (chipEl) { toggleSourceChip(chipEl.dataset.chip); return; }
       const tabEl = t.closest('.rail-tab');
@@ -2967,6 +2998,41 @@
       renderMain();
     });
 
+    /* ---- 手机壳：左边缘向右滑 = 返回上一级（iOS 壳没有系统返回手势；网页端 / 桌面壳不挂） ---- */
+    if (MOBILE_SHELL) {
+      let swipeBack = null;
+      document.addEventListener('touchstart', (e) => {
+        swipeBack = null;
+        if (isWide() || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (t.clientX > 28) return;
+        // 进度条 / 输入框 / 歌词区等横向拖动控件不抢手势
+        if (e.target && e.target.closest && e.target.closest('input,textarea,select,.p-progress,.npv-prog,.npv-btns,.lyrics')) return;
+        swipeBack = { x: t.clientX, y: t.clientY, ok: true };
+      }, { passive: true });
+      document.addEventListener('touchmove', (e) => {
+        if (!swipeBack || e.touches.length !== 1) return;
+        if (Math.abs(e.touches[0].clientY - swipeBack.y) > 40) swipeBack.ok = false; // 竖向滚动优先
+      }, { passive: true });
+      document.addEventListener('touchcancel', () => { swipeBack = null; }, { passive: true });
+      document.addEventListener('touchend', (e) => {
+        const g = swipeBack; swipeBack = null;
+        if (!g || !g.ok) return;
+        const t = e.changedTouches[0];
+        if (t.clientX - g.x >= 72 && Math.abs(t.clientY - g.y) <= 48) goBackLevel();
+      }, { passive: true });
+
+      /* Android 系统返回手势 / 返回键：WryActivity 走 WebView goBack → popstate，按历史记录还原上一级视图 */
+      window.addEventListener('popstate', (e) => {
+        const st = e.state;
+        histReverting = true;
+        try {
+          if (st && st.ausic) switchView(st.view, st.tab || undefined);
+          else switchView(histRootView || (isWide() ? 'search' : 'mine'));
+        } finally { histReverting = false; }
+      });
+    }
+
     /* ---- 拖拽导入 ---- */
     const main = $('#main');
     main.addEventListener('dragover', (e) => { const dz = e.target.closest && e.target.closest('#drop'); if (dz) { e.preventDefault(); dz.classList.add('over'); } });
@@ -3061,6 +3127,7 @@
     audio.muted = !!S.prefs.muted;
     renderVolUI();
     setRailTab(S.prefs.railTab === 'queue' ? 'queue' : 'lyric', true);
+    histInit(S.view);
     bindAudio();
     bindEvents();
     bindMediaSession();
