@@ -17,6 +17,9 @@
     pause: svg('<rect x="6.6" y="5" width="3.8" height="14" rx="1.2"/><rect x="13.6" y="5" width="3.8" height="14" rx="1.2"/>', 'fill="currentColor"'),
     plus: svg('<path d="M12 5v14M5 12h14"/>', 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"'),
     trash: svg('<path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7"/>', 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'),
+    more: svg('<circle cx="5" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.55" fill="currentColor" stroke="none"/>'),
+    download: svg('<path d="M12 4.5v11m0 0-4.4-4.4M12 15.5l4.4-4.4"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>'),
+    folder: svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/>'),
   };
 
   const HOSTS = ['https://de1.api.radio-browser.info', 'https://fi1.api.radio-browser.info'];
@@ -122,9 +125,9 @@
   function view(state) {
     S = state;
     // 底部「电台」只显示在线目录；收藏 / 自定义归到「我的」里，由各自的视图驱动
-    const tab = S.view === 'radio' ? 'directory'
+    const tab = S.view === 'radio-import' ? 'import'
       : S.view === 'radio-fav' ? 'fav'
-        : S.view === 'radio-custom' ? 'custom' : S.radio.tab;
+        : (S.radio.tab === 'custom' || S.radio.tab === 'directory') ? S.radio.tab : 'directory';
     S.radio.tab = tab;
     const list = currentList();
     const st = S.radio;
@@ -140,30 +143,57 @@
           <button type="button" class="r-pill ${st.scope === 'hot' ? 'on' : ''}" data-act="radio-scope" data-scope="hot">全球热门</button>
         </div>
       </div>`;
-    }
-    if (tab === 'custom') {
+    } else if (tab === 'custom') {
+      tools = '';
+    } else if (tab === 'import') {
       tools = `<div class="r-custom">
-        <p class="desc">添加自己的直播流（HTTPS 的 MP3 / AAC / OGG 直链最稳；HLS .m3u8 仅在 Safari 原生可播）。地址只存在这台设备的浏览器里，不会上传。</p>
+        <p class="desc">添加自己的直播流（HTTPS 的 MP3 / AAC / OGG 直链最稳；HLS .m3u8 仅在 Safari 原生可播）。也可从 M3U 播放列表或 JSON 备份导回，地址只存在这台设备的浏览器里，不会上传。</p>
         <div class="form-grid">
           <div class="field"><label>电台名称</label><input id="rc-name" placeholder="如：我家的网络电台" maxlength="50"></div>
           <div class="field"><label>直播流地址</label><input id="rc-url" placeholder="https://…/live.mp3" spellcheck="false"></div>
         </div>
         <div class="form-actions"><button type="button" class="btn primary" data-act="radio-add-custom">${I.plus}<span>添加电台</span></button><span class="form-msg" id="rc-msg"></span></div>
+        <div class="r-import-acts">
+          <button type="button" class="btn ghost" data-act="restore-m3u">${I.download}<span>从 M3U 导入</span></button>
+          <button type="button" class="btn ghost" data-act="restore-json">${I.folder}<span>从备份恢复</span></button>
+        </div>
       </div>`;
     }
     let body;
-    if (st.state === 'loading') body = '<div class="r-empty"><span class="spinner"></span><span>正在获取电台目录…</span></div>';
+    if (tab === 'import') body = '';
+    else if (st.state === 'loading') body = '<div class="r-empty"><span class="spinner"></span><span>正在获取电台目录…</span></div>';
     else if (st.state === 'error') body = `<div class="r-empty"><b>目录暂时连不上</b><span>${esc(st.err || '稍后再试')}</span><button type="button" class="btn sm" data-act="radio-refresh">重试</button></div>`;
     else if (!list.length) {
-      const hint = tab === 'directory' ? '换个关键词，或切到「全球热门」' : (tab === 'fav' ? '去「电台」在线目录挑一个，点曲目右侧的心形收藏' : '填名称和直播流地址添加');
+      const hint = tab === 'directory' ? '换个关键词，或切到「全球热门」'
+        : (tab === 'fav' ? '去「在线电台」点心形收藏' : '点右上角导入电台，添加直播流或导入第三方 M3U 列表');
       body = `<div class="r-empty"><b>这里还没有电台</b><span>${hint}</span></div>`;
     } else body = `<div class="r-list">${list.map(rowHTML).join('')}</div>`;
 
-    const heading = tab === 'fav' ? '我的电台（收藏）' : tab === 'custom' ? '自定义电台' : '电台 · 在线目录';
+    const heading = tab === 'directory' ? '在线电台' : tab === 'custom' ? '自定义电台'
+      : tab === 'import' ? '导入电台' : '我的电台（收藏）';
+    const vsub = tab === 'directory' ? '直播流需联网，不支持离线；部分电台受跨域 / 防盗链限制可能连不上'
+      : tab === 'import' ? '添加自己的直播流，或从 M3U 列表 / JSON 备份导回本机'
+        : tab === 'custom' ? '自己添加的直播流与导入的第三方 M3U 列表，仅存本机'
+          : '收藏的电台，跨「在线电台」与「自定义电台」通用';
+    const acts = [];
+    if (tab === 'directory') acts.push('<button type="button" class="btn" data-act="radio-refresh">刷新目录</button>');
+    if (tab === 'custom') {
+      acts.push(`<button type="button" class="btn ghost icon-only" data-view="radio-import" title="导入 / 添加电台" aria-label="导入电台">${I.download}</button>`);
+      acts.push(`<button type="button" class="btn ghost icon-only" data-act="radio-more" data-tab="custom" title="导出电台" aria-label="导出电台">${I.more}</button>`);
+    }
+    if (tab === 'fav') acts.push(`<button type="button" class="btn ghost icon-only" data-act="radio-more" data-tab="fav" title="导出电台" aria-label="导出电台">${I.more}</button>`);
+    // 在线电台 / 自定义电台：顶部标题本身就是互相切换的分段 Tab，不再显示大号 h2
+    const showTabs = tab === 'directory' || tab === 'custom';
+    const headMain = showTabs
+      ? `<div class="r-tabs" role="tablist" aria-label="电台">
+          <button type="button" role="tab" aria-selected="${tab === 'directory'}" class="r-tab ${tab === 'directory' ? 'on' : ''}" data-act="radio-tab" data-tab="directory">在线电台</button>
+          <button type="button" role="tab" aria-selected="${tab === 'custom'}" class="r-tab ${tab === 'custom' ? 'on' : ''}" data-act="radio-tab" data-tab="custom">自定义电台</button>
+        </div>`
+      : `<h2>${heading}</h2>`;
     return `<section class="view r-view">
       <div class="vhead">
-        <div><h2>${heading}</h2><div class="vsub">直播流需联网，不支持离线；部分电台受跨域 / 防盗链限制可能连不上</div></div>
-        <div class="vacts">${tab === 'directory' ? `<button type="button" class="btn" data-act="radio-refresh">刷新目录</button>` : ''}</div>
+        <div><div class="r-head-main">${headMain}</div><div class="vsub">${vsub}</div></div>
+        <div class="vacts">${acts.join('')}</div>
       </div>
       ${tools}
       ${body}
@@ -175,13 +205,17 @@
   function setTab(tab) {
     S.radio.tab = tab;
     S.radio.err = '';
+    if (tab !== 'directory') reqSeq++; // 作废在途目录请求，防止晚到的结果把「自定义电台」刷回目录
     if (tab === 'fav') { S.radio.state = 'idle'; S.radio.list = S.radioFav.map(makeTrack); }
     else if (tab === 'custom') { S.radio.state = 'idle'; S.radio.list = S.radioCustom.map(makeTrack); }
     else {
       // 首次进入或换条件才请求；已有缓存直接显示，点「刷新目录」或搜索时才重新拉取
       const cached = readCache();
-      if (cached) { S.radio.state = 'idle'; S.radio.list = cached.list; }
-      else loadDirectory();
+      if (cached) {
+        S.radio.state = 'idle';
+        S.radio.list = cached.list;
+        api.renderMain(); // 必须重绘，否则从「自定义电台」切回「在线电台」不刷新
+      } else loadDirectory();
       return;
     }
     api.renderMain();
@@ -259,9 +293,8 @@
     const t = makeTrack({ name, url, stationuuid: 'custom-' + url, country: '自定义', tags: isHls(url) ? 'HLS' : '直播', source: 'radioCustom' });
     S.radioCustom.unshift({ key: t.key, title: t.title, artist: t.artist, cover: '', url: t.url, codec: t.codec, hls: t.hls });
     api.ls.set('radioCustom', S.radioCustom);
-    $('#rc-name').value = '';
-    $('#rc-url').value = '';
-    msg.textContent = '已添加，点播放即可收听';
+    S.view = 'radio';
+    api.renderShellNav();
     setTab('custom');
     api.toast('已添加电台：' + name);
   }
@@ -292,6 +325,27 @@
     }
   }
 
+  function restoreTracks(kind, tracks) {
+    const isCustom = kind === 'radioCustom';
+    const key = isCustom ? 'radioCustom' : 'radioFav';
+    const target = isCustom ? S.radioCustom : S.radioFav;
+    const seen = new Set(target.map((x) => x.key));
+    let added = 0;
+    for (const t of tracks || []) {
+      if (!t || !t.url || seen.has(t.key)) continue;
+      target.unshift({ key: t.key, title: t.title, artist: t.artist, cover: t.cover, url: t.url, codec: t.codec, hls: t.hls });
+      seen.add(t.key); added++;
+    }
+    if (added) {
+      api.ls.set(key, target);
+      api.renderNowPlaying();
+      S.view = key === 'radioCustom' ? 'radio' : 'radio-fav';
+      api.renderShellNav();
+      setTab(key === 'radioCustom' ? 'custom' : 'fav');
+    }
+    return added;
+  }
+
   function init(state, helpers) {
     S = state;
     api = helpers;
@@ -310,6 +364,7 @@
     init, view, action, currentList, enter, toggleFav, isFav, radioBadge,
     favTracks: () => S.radioFav.map(makeTrack),
     customTracks: () => S.radioCustom.map(makeTrack),
+    restoreTracks,
     sourceName: () => '电台',
     playHint: (t) => (t && t.hls ? '这条是 HLS 直播流，Safari 可直接播放；Chrome / Edge 通常因跨域限制无法播放，建议换 MP3/AAC 电台' : ''),
   };

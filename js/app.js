@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const { BUILTIN, ORDER, metingProvider, helpers: H } = MusicProviders;
+  const { BUILTIN, ORDER, metingProvider, parsePlaylistLink, fetchPlaylist, helpers: H } = MusicProviders;
   const { idb, ls } = MusicStore;
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -31,6 +31,7 @@
     check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"'),
     trash: svg('<path d="M4.5 7h15M9.5 7V5h5v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4L17.5 7"/>', 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'),
     upload: svg('<path d="M12 15.5V4.5m0 0L7.6 8.9M12 4.5l4.4 4.4"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>'),
+    download: svg('<path d="M12 4.5v11m0 0-4.4-4.4M12 15.5l4.4-4.4"/><path d="M4.5 15.5v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/>'),
     clock: svg('<circle cx="12" cy="12" r="8.2"/><path d="M12 7.6V12l3 1.8"/>'),
     link: svg('<path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1.3 1.3"/><path d="M13.5 10.5a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1.3-1.3"/>'),
     info: svg('<circle cx="12" cy="12" r="8.4"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/>'),
@@ -104,6 +105,8 @@
     lyric: { status: 'empty', lines: [], active: -1, raw: '' },
     time: 0, dur: 0, dragTime: null,
     modalTrack: null, railOpen: false, npvOpen: false,
+    plImport: { state: 'idle', link: '', server: '', id: '', name: '', tracks: [], msg: '' },
+    exportData: null, m3uPending: null,
   };
 
   let token = 0;             // 每次起播递增，避免过期异步回调串台
@@ -248,7 +251,7 @@
     $('#sidebar').innerHTML =
       navs.map(([id, label, ic]) => `<button type="button" class="nav-item ${isOn(id) ? 'on' : ''}" data-view="${id}"${id === 'search' && S.search.q ? ` title="回到上次搜索结果：${escAttr(S.search.q)}"` : ''}>${ic}<span>${label}</span></button>`).join('') +
       '<div class="nav-sep"></div>' +
-      `<div class="nav-title"><span>歌单快捷</span><button type="button" data-act="new-playlist" title="新建歌单">${I.plus}</button></div>` +
+      `<div class="nav-title"><span>歌单快捷</span><span class="nav-title-acts"><button type="button" data-act="new-playlist" title="新建歌单" aria-label="新建歌单">${I.plus}</button><button type="button" data-act="import-playlist" title="导入歌单（网易云 / QQ 分享链接）" aria-label="导入歌单">${I.download}</button></span></div>` +
       '<div class="playlists">' +
       (S.playlists.length
         ? S.playlists.map((p) => `<button type="button" class="pl-item ${S.view === 'playlist:' + p.id ? 'on' : ''}" data-view="playlist:${p.id}">${I.list}<span>${esc(p.name)}</span></button>`).join('')
@@ -256,8 +259,8 @@
       '</div>' +
       '<div class="side-foot">音频、歌词只存在这台设备的浏览器里<br>换设备不会同步，也不会被上传</div>';
 
-    const isMine = (v) => v === 'mine' || v === 'favorites' || v === 'playlists' || v.indexOf('playlist:') === 0
-      || v === 'sources' || v === 'radio-fav' || v === 'radio-custom' || v === 'settings';
+    const isMine = (v) => v === 'mine' || v === 'favorites' || v === 'playlists' || v === 'import-playlist' || v.indexOf('playlist:') === 0
+      || v === 'sources' || v === 'radio-fav' || v === 'radio-import' || v === 'settings';
     const mnavs = [
       ['mine', '我的', I.heart],
       ['search', '搜索', I.search],
@@ -271,17 +274,17 @@
     document.body.classList.toggle('is-search', S.view === 'search');
     document.body.classList.toggle('is-mine-top', S.view === 'mine');
     const gear = $('#btn-settings');
-    if (gear) gear.classList.toggle('on', ['settings', 'sources', 'radio-custom'].indexOf(S.view) >= 0);
+    if (gear) gear.classList.toggle('on', ['settings', 'sources', 'radio-import'].indexOf(S.view) >= 0);
   }
 
   const BACK_TITLE = {
-    favorites: '我的收藏', playlists: '我的歌单', sources: '自定义音源',
-    'radio-fav': '我的电台', 'radio-custom': '自定义电台', settings: '设置',
+    favorites: '我的收藏', playlists: '我的歌单', 'import-playlist': '导入歌单', sources: '自定义音源',
+    'radio-fav': '我的电台', 'radio-import': '导入电台', settings: '设置',
   };
   function detailHeadHTML(title, opts) {
     opts = opts || {};
     return `<div class="detail-head">
-      <button type="button" class="mine-back-btn" data-view="mine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>我的</button>
+      <button type="button" class="mine-back-btn" ${opts.back || 'data-view="mine"'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>${esc(opts.backLabel || '我的')}</button>
       <span class="detail-title">${esc(title)}</span>
       <span class="detail-sub">${esc(opts.sub || '')}</span>
       ${opts.more ? `<button type="button" class="detail-more" ${opts.more} title="更多" aria-label="更多操作">${I.more}</button>` : '<span></span>'}
@@ -301,8 +304,18 @@
     if (v === 'favorites') {
       return detailHeadHTML('我的收藏', {
         sub: S.favorites.length + ' 首 · 收藏的是歌本身',
+        more: 'data-act="fav-more"',
         play: 'data-act="play-fav-all"',
       });
+    }
+    if (v === 'radio-fav') {
+      return detailHeadHTML(BACK_TITLE[v], {
+        sub: (window.MusicRadio ? window.MusicRadio.favTracks().length : 0) + ' 个 · 收藏的是电台',
+        more: 'data-act="radio-more" data-tab="fav"',
+      });
+    }
+    if (v === 'radio-import') {
+      return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="radio" data-tab="custom"', backLabel: '自定义电台' });
     }
     return BACK_TITLE[v] ? detailHeadHTML(BACK_TITLE[v], {}) : '';
   }
@@ -552,7 +565,7 @@
     return `<section class="view mine-view"><div class="mine-mods">
       <div class="card-grid">${favCard}${radioCard}</div>
       <div class="mod">
-        <div class="mod-h"><b>我的歌单</b><span class="mod-cnt">${plN} 个</span><button type="button" class="mod-add" data-act="new-playlist" title="创建歌单">${I.plus}</button></div>
+        <div class="mod-h"><b>我的歌单</b><span class="mod-cnt">${plN} 个</span><span class="mod-acts"><button type="button" class="mod-add" data-act="new-playlist" title="新建歌单" aria-label="新建歌单">${I.plus}</button><button type="button" class="mod-add alt" data-act="import-playlist" title="导入歌单（网易云 / QQ 分享链接）" aria-label="导入歌单">${I.download}</button></span></div>
         ${plRows}
       </div>
       <div class="mod mine-settings-row">
@@ -562,12 +575,10 @@
   }
 
   function viewSettings() {
-    const rc = window.MusicRadio ? window.MusicRadio.customTracks() : [];
     return `<section class="view mine-view single"><div class="mine-mods">
       <div class="mod">
         <div class="mod-h"><b>设置</b></div>
         ${dirRowHTML({ icon: I.sliders, title: '自定义音源', sub: 'Meting · 洛雪脚本 · 直链', view: 'sources' })}
-        ${dirRowHTML({ icon: I.radio, title: '自定义电台', sub: '添加自己的直播流', tail: rc.length ? rc.length + ' 个' : '', view: 'radio-custom' })}
         <div class="mod-theme">
           <div class="mod-theme-h"><span class="dir-ic">${THEME_ICONS[S.themeChoice] || THEME_ICONS.auto}</span>
             <span class="dir-main"><b>外观模式</b><span>默认自动，跟随系统 / OS 主题</span></span></div>
@@ -587,16 +598,14 @@
   /* 桌面设置页：与「自定义音源 / 自定义电台」同一套 vhead + sources > card 版式；
      手机端仍走 viewSettings()，两版互不干扰 */
   function viewSettingsDesk() {
-    const rc = window.MusicRadio ? window.MusicRadio.customTracks() : [];
     return `<section class="view">
-      <div class="vhead"><div><h2>设置</h2><p class="vsub">外观主题，以及自定义音源与电台</p></div></div>
+      <div class="vhead"><div><h2>设置</h2><p class="vsub">外观主题与自定义音源</p></div></div>
       <div class="sources">
         <div class="card">
-          <div class="card-h"><h3>自定义内容</h3><span class="tag">本机</span></div>
-          <p class="desc">接入自己的音源或直播流，数据只存在这台设备的浏览器里。</p>
+          <div class="card-h"><h3>自定义音源</h3><span class="tag">本机</span></div>
+          <p class="desc">接入自己的音源，数据只存在这台设备的浏览器里；直播流与第三方电台列表在「在线电台 → 自定义电台」管理。</p>
           <div class="mini-list">
             <button type="button" class="src-row as-btn" data-view="sources">${I.sliders}<span class="s-grow"><span class="s-name">自定义音源</span></span><span class="s-meta">Meting · 洛雪脚本 · 直链</span><span class="dir-arrow">›</span></button>
-            <button type="button" class="src-row as-btn" data-view="radio-custom">${I.radio}<span class="s-grow"><span class="s-name">自定义电台</span></span><span class="s-meta">添加自己的直播流${rc.length ? ' · ' + rc.length + ' 个' : ''}</span><span class="dir-arrow">›</span></button>
           </div>
         </div>
         <div class="card">
@@ -620,7 +629,7 @@
     return `<section class="view has-detail-head">
       <div class="vhead">
         <div><h2>我的收藏</h2><p class="vsub">${list.length ? list.length + ' 首 · 收藏的是歌本身，换了音源也能找回同款' : '还没有收藏'}</p></div>
-        <div class="vacts">${list.length ? `<button type="button" class="btn primary" data-act="play-fav-all">${I.play}<span>播放全部</span></button>` : ''}</div>
+        <div class="vacts">${list.length ? `<button type="button" class="btn primary" data-act="play-fav-all">${I.play}<span>播放全部</span></button>` : ''}<button type="button" class="btn ghost icon-only" data-act="fav-more" title="更多操作（导出）" aria-label="更多操作">${I.more}</button></div>
       </div>
       ${list.length
         ? `<div class="list">${list.map((t, i) => rowHTML(t, i)).join('')}</div>`
@@ -632,22 +641,297 @@
     if (!S.playlists.length) {
       return `<section class="view">
         <div class="vhead"><div><h2>歌单</h2><p class="vsub">把喜欢的歌分门别类</p></div>
-          <div class="vacts"><button type="button" class="btn primary" data-act="new-playlist">${I.plus}<span>新建歌单</span></button></div></div>
+          <div class="vacts"><button type="button" class="btn ghost icon-only" data-act="new-playlist" title="新建歌单" aria-label="新建歌单">${I.plus}</button><button type="button" class="btn ghost icon-only" data-act="import-playlist" title="导入歌单（网易云 / QQ 分享链接）" aria-label="导入歌单">${I.download}</button></div></div>
         <div class="empty"><div class="eic">${I.list}</div><b>还没有歌单</b><p>新建一个歌单，再把搜索到或本地的歌加进去</p></div>
       </section>`;
     }
     return `<section class="view">
       <div class="vhead"><div><h2>歌单</h2><p class="vsub">${S.playlists.length} 个歌单</p></div>
-        <div class="vacts"><button type="button" class="btn primary" data-act="new-playlist">${I.plus}<span>新建歌单</span></button></div></div>
+        <div class="vacts"><button type="button" class="btn ghost icon-only" data-act="new-playlist" title="新建歌单" aria-label="新建歌单">${I.plus}</button><button type="button" class="btn ghost icon-only" data-act="import-playlist" title="导入歌单（网易云 / QQ 分享链接）" aria-label="导入歌单">${I.download}</button></div></div>
       <div class="mini-list">
         ${S.playlists.map((p) => `<div class="pl-line">
           <button type="button" class="src-row as-btn" data-view="playlist:${p.id}">
             ${I.list}<span class="s-grow"><span class="s-name">${esc(p.name)}</span></span>
             <span class="form-msg">${p.tracks.length} 首</span></button>
-          <button type="button" class="icon-btn pl-more-btn" data-act="pl-more" data-id="${escAttr(p.id)}" title="更多操作（重命名 / 删除）" aria-label="更多操作">${I.more}</button>
+          <button type="button" class="icon-btn pl-more-btn" data-act="pl-more" data-id="${escAttr(p.id)}" title="更多操作（重命名 / 导出 / 删除）" aria-label="更多操作">${I.more}</button>
         </div>`).join('')}
       </div>
     </section>`;
+  }
+
+  /* ---------------- 导入歌单页：粘贴用户分享出来的公开歌单链接 ---------------- */
+  function viewImportPlaylist() {
+    const st = S.plImport;
+    const preview = st.state === 'ready' ? `
+      <div class="import-preview">
+        <div class="ip-head">
+          <div class="field" style="flex:1"><label for="import-name">歌单名称</label><input id="import-name" maxlength="40" value="${escAttr(st.name)}"></div>
+          <button type="button" class="btn primary" data-act="save-playlist">${I.download}<span>导入 ${st.tracks.length} 首</span></button>
+        </div>
+        <div class="form-msg">来自${st.server === 'tencent' ? 'QQ 音乐' : '网易云'} · 共 ${st.tracks.length} 首；导入后存为本机歌单，可重命名或删歌</div>
+        <div class="ip-list">${st.tracks.slice(0, 30).map((t, i) => `<div class="ip-row"><span class="ip-idx">${i + 1}</span><span class="ip-main"><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></div>`).join('')}${st.tracks.length > 30 ? `<div class="ip-more">……还有 ${st.tracks.length - 30} 首</div>` : ''}</div>
+      </div>` : '';
+    return `<section class="view">
+      <div class="vhead"><div><h2>导入歌单</h2><p class="vsub">把网易云 / QQ 音乐里分享的公开歌单搬进来</p></div></div>
+      <div class="import-card">
+        <p class="import-tip">在网易云音乐或 QQ 音乐里打开歌单 → 点「分享」→「复制链接」，粘贴到下面即可；也支持直接粘贴网易云歌单 ID。仅支持公开歌单，私密歌单请先设为公开。曲目由内置 Meting 服务读取，只把歌名、歌手保存在本机，不登录、不上传。</p>
+        <div class="import-row">
+          <input id="import-link" type="text" placeholder="粘贴分享出来的歌单链接，例如 music.163.com/#/playlist?id=… 或 y.qq.com/n/ryqq/playlist/…" autocomplete="off" spellcheck="false" value="${escAttr(st.link || '')}">
+          <button type="button" class="btn primary" data-act="parse-playlist">${st.state === 'loading' ? '<span class="spinner"></span>' : I.search}<span>解析</span></button>
+        </div>
+        <div class="form-msg ${st.state === 'error' ? 'err' : st.state === 'ready' ? 'ok' : ''}" id="import-msg">${esc(st.msg || '仅读取歌单列表，不登录、不上传任何账号信息')}</div>
+        ${preview}
+        <div class="import-restore"><span>有 Ausic 导出的 .json / .m3u8 文件？</span><button type="button" class="btn ghost" data-act="restore-json">${I.folder}<span>从备份恢复</span></button><button type="button" class="btn ghost" data-act="restore-m3u">${I.list}<span>从 M3U 导入</span></button></div>
+      </div>
+    </section>`;
+  }
+
+  async function parseImportPlaylist() {
+    if (S.plImport.state === 'loading') return;
+    const raw = ($('#import-link') && $('#import-link').value || '').trim();
+    const parsed = parsePlaylistLink(raw);
+    if (!parsed) {
+      S.plImport = { state: 'error', link: raw, server: '', id: '', name: '', tracks: [],
+        msg: '没认出这是歌单链接，请粘贴网易云或 QQ 音乐分享出来的公开歌单链接（或纯网易云歌单 ID）' };
+      renderMain(); return;
+    }
+    const platform = parsed.server === 'tencent' ? 'QQ 音乐' : '网易云';
+    S.plImport = { state: 'loading', link: raw, server: parsed.server, id: parsed.id, name: '', tracks: [],
+      msg: `正在通过 Meting 读取${platform}歌单曲目…` };
+    renderMain();
+    try {
+      let tracks = await fetchPlaylist(parsed.server, parsed.id);
+      if (!tracks.length) {
+        const cs = S.meting.find((c) => c.server === parsed.server);
+        if (cs) tracks = await fetchPlaylist(parsed.server, parsed.id, cs.base);
+      }
+      if (!tracks.length) throw new Error('这个歌单没有可读取的歌曲（可能未公开或已失效）');
+      S.plImport = {
+        state: 'ready', link: raw, server: parsed.server, id: parsed.id,
+        name: platform + '歌单 ' + parsed.id, tracks,
+        msg: `已解析 ${tracks.length} 首，确认歌单名后点「导入」保存`,
+      };
+    } catch (e) {
+      S.plImport = { state: 'error', link: raw, server: parsed.server, id: parsed.id, name: '', tracks: [],
+        msg: '读取失败：' + ((e && e.message) || String(e)) };
+    }
+    if (S.view === 'import-playlist') renderMain();
+  }
+
+  function saveImportedPlaylist() {
+    const st = S.plImport;
+    if (st.state !== 'ready' || !st.tracks.length) return;
+    const nameEl = $('#import-name');
+    const name = String((nameEl && nameEl.value || st.name || '').trim()).slice(0, 40) || '导入歌单';
+    const tracks = st.tracks.slice(0, 500);
+    const p = { id: 'pl_' + uid(), name, tracks };
+    S.playlists.unshift(p);
+    ls.set('playlists', S.playlists);
+    S.plImport = { state: 'idle', link: '', server: '', id: '', name: '', tracks: [], msg: '' };
+    renderShellNav();
+    switchView('playlist:' + p.id);
+    toast('已导入《' + name + '》' + tracks.length + ' 首' + (st.tracks.length > 500 ? '（超出 500 首的部分已省略）' : ''));
+  }
+
+  /* ---------------- 导出歌单 / 我的收藏：M3U 播放列表 + JSON 备份 ---------------- */
+  const safeFileName = (s) => String(s || 'Ausic歌单').replace(/[\\/:*?"<>|\r\n\t]/g, '_').trim().slice(0, 60) || 'Ausic歌单';
+  function downloadText(name, text, mime) {
+    const blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  function openExportModal(kind, name, tracks) {
+    const list = tracks || [];
+    if (!list.length) { toast('这个列表还没有歌，导出不了'); return; }
+    S.exportData = { kind, name, tracks: list };
+    const isRadio = kind === 'radioFav' || kind === 'radioCustom';
+    const label = isRadio ? (kind === 'radioCustom' ? '自定义电台' : '我的电台收藏') : (kind === 'favorites' ? '我的收藏' : '歌单');
+    const unit = isRadio ? '个电台' : '首';
+    const m3uTip = isRadio
+      ? '.m3u8，直播流列表，VLC / PotPlayer 打开即可收听；部分电台受跨域或防盗链限制；支持导回 Ausic（导入歌单 → 从 M3U 导入）'
+      : '.m3u8，可用 VLC / PotPlayer 等播放器打开；仅包含当前有直链的曲目，链接可能会过期；支持导回 Ausic（导入歌单 → 从 M3U 导入）';
+    const jsonTip = isRadio
+      ? '.json，完整保留电台名称、直播流地址、标签与封面，可在「导入歌单 → 从备份恢复」导回'
+      : '.json，完整保留歌名、歌手、来源与自定义歌词，可在「导入歌单 → 从备份恢复」导回';
+    openModal('导出' + label, `
+      <div class="export-card">
+        <p class="export-tip"><b>${esc(name)}</b> · 共 ${list.length} ${unit}，选择格式保存到本机：</p>
+        <button type="button" class="export-opt" data-act="export-m3u">${I.list}<span><b>导出 M3U 播放列表</b><small>${m3uTip}</small></span></button>
+        <button type="button" class="export-opt" data-act="export-json">${I.download}<span><b>导出 JSON 备份</b><small>${jsonTip}</small></span></button>
+      </div>`, '');
+  }
+  function doExportM3U() {
+    const ex = S.exportData;
+    if (!ex) return;
+    const lines = ['#EXTM3U', '#PLAYLIST:' + String(ex.name).replace(/\r?\n/g, ' '), '# Generated by Ausic'];
+    let count = 0, skipped = 0;
+    for (const t of ex.tracks) {
+      const u = t && (t.url || t._apiUrl);
+      if (!u || !/^https?:\/\//i.test(u)) { skipped++; continue; }
+      const sec = Number(t.dur) > 0 ? Math.round(t.dur) : -1;
+      const label = (t.artist ? String(t.artist).replace(/\r?\n/g, ' ') + ' - ' : '')
+        + String(t.title || '未知歌曲').replace(/\r?\n/g, ' ');
+      lines.push('#EXTINF:' + sec + ',' + label, u);
+      count++;
+    }
+    if (!count) { toast('这些歌暂时没有可导出的音频直链，请改用 JSON 备份'); return; }
+    downloadText(safeFileName(ex.name) + '.m3u8', '\ufeff' + lines.join('\r\n') + '\r\n', 'audio/x-mpegurl;charset=utf-8');
+    closeModal();
+    toast('已导出 M3U：' + count + ' 首' + (skipped ? '（' + skipped + ' 首无直链已跳过）' : ''));
+  }
+  function doExportJSON() {
+    const ex = S.exportData;
+    if (!ex) return;
+    const payload = {
+      app: 'Ausic', version: 1, kind: ex.kind,
+      name: ex.name, exportedAt: new Date().toISOString(), tracks: ex.tracks,
+    };
+    downloadText(safeFileName(ex.name) + '-ausic.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    closeModal();
+    toast('已导出 JSON 备份：' + ex.tracks.length + ' 首');
+  }
+  function pickRestoreJSON() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => restoreJSON(String(reader.result || ''), f.name);
+      reader.onerror = () => toast('读取文件失败');
+      reader.readAsText(f, 'utf-8');
+    });
+    inp.click();
+  }
+  function restoreJSON(text, filename) {
+    let d;
+    try { d = JSON.parse(text); } catch (err) { toast('文件不是有效的 JSON'); return; }
+    if (!d || d.app !== 'Ausic' || !Array.isArray(d.tracks)) { toast('这不是 Ausic 导出的歌单备份'); return; }
+    const seen = new Set(), tracks = [];
+    for (const t of d.tracks.slice(0, 500)) {
+      if (!t || typeof t !== 'object' || !t.title || !t.key || seen.has(t.key)) continue;
+      seen.add(t.key); tracks.push(t);
+    }
+    if (!tracks.length) { toast('备份里没有可恢复的曲目'); return; }
+    if (d.kind === 'favorites') {
+      const keys = new Set(S.favorites.map((x) => x.key));
+      let added = 0;
+      for (const t of tracks) if (!keys.has(t.key)) { S.favorites.unshift(t); keys.add(t.key); added++; }
+      ls.set('favorites', S.favorites);
+      renderNowPlaying(); renderMain();
+      toast('已恢复 ' + added + ' 首到我的收藏' + (added < tracks.length ? '（其余已存在）' : ''));
+    } else if (d.kind === 'radioFav' || d.kind === 'radioCustom') {
+      if (!window.MusicRadio || !window.MusicRadio.restoreTracks) { toast('电台模块尚未就绪'); return; }
+      const added = window.MusicRadio.restoreTracks(d.kind, tracks);
+      toast('已恢复 ' + added + ' 个电台到' + (d.kind === 'radioCustom' ? '自定义电台' : '我的电台收藏')
+        + (added < tracks.length ? '（其余已存在）' : ''));
+    } else {
+      const name = String(d.name || baseName(filename) || '恢复的歌单').slice(0, 40);
+      const p = { id: 'pl_' + uid(), name, tracks };
+      S.playlists.unshift(p);
+      ls.set('playlists', S.playlists);
+      renderShellNav(); switchView('playlist:' + p.id);
+      toast('已从备份恢复《' + name + '》' + tracks.length + ' 首');
+    }
+  }
+
+  /* ---------------- M3U 导回：解析 #EXTINF + 地址行，选择落到歌单或电台 ---------------- */
+  function parseM3U(text) {
+    const raw = String(text || '').replace(/^\ufeff/, '');
+    let name = '';
+    const entries = [], seen = new Set();
+    let pending = null;
+    const clean = (s) => String(s || '').replace(/[\r\n\t]+/g, ' ').trim();
+    for (const line of raw.split(/\r?\n/)) {
+      const s = line.trim();
+      if (!s) continue;
+      if (s[0] === '#') {
+        if (/^#EXTINF\s*:/i.test(s)) {
+          const body = s.slice(s.indexOf(':') + 1);
+          const comma = body.indexOf(',');
+          const dur = Number(body.slice(0, comma < 0 ? undefined : comma).trim());
+          const label = clean(comma < 0 ? '' : body.slice(comma + 1));
+          const parts = label.match(/^(.*?)\s+-\s+(.*)$/);
+          pending = {
+            title: parts ? clean(parts[2]) : label,
+            artist: parts ? clean(parts[1]) : '',
+            dur: dur > 0 ? Math.round(dur) : 0,
+          };
+        } else if (/^#PLAYLIST\s*:/i.test(s)) {
+          name = clean(s.slice(s.indexOf(':') + 1));
+        }
+        continue;
+      }
+      if (!/^https?:\/\//i.test(s) || seen.has(s) || entries.length >= 500) { pending = null; continue; }
+      seen.add(s);
+      entries.push({ title: pending && pending.title ? pending.title : '未命名', artist: pending ? pending.artist : '', dur: pending ? pending.dur : 0, url: s });
+      pending = null;
+    }
+    return { name, entries };
+  }
+
+  function pickRestoreM3U() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = '.m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl';
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => openM3UModal(String(reader.result || ''), f.name);
+      reader.onerror = () => toast('读取文件失败');
+      reader.readAsText(f, 'utf-8');
+    });
+    inp.click();
+  }
+
+  function openM3UModal(text, filename) {
+    const d = parseM3U(text);
+    if (!d.entries.length) { toast('这个 M3U 里没有可导入的 http(s) 地址'); return; }
+    d.name = d.name || baseName(filename) || '导入的 M3U';
+    S.m3uPending = d;
+    const preview = d.entries.slice(0, 5).map((e) => `<div class="ip-row"><span class="ip-main"><b>${esc(e.title)}</b><small>${esc(e.artist || e.url)}</small></span></div>`).join('')
+      + (d.entries.length > 5 ? `<div class="ip-more">……还有 ${d.entries.length - 5} 条</div>` : '');
+    openModal('从 M3U 导入', `
+      <div class="export-card">
+        <p class="export-tip">解析到 <b>${d.entries.length}</b> 条地址（来自 <b>${esc(d.name)}</b>），选择导回位置：</p>
+        <button type="button" class="export-opt" data-act="m3u-apply" data-target="playlist">${I.list}<span><b>新建为歌单</b><small>按直链曲目保存；M3U 只含名称与地址，导回后无封面与歌词，旧直链可能已过期</small></span></button>
+        <button type="button" class="export-opt" data-act="m3u-apply" data-target="radioFav">${I.radio}<span><b>导入到「我的电台收藏」</b><small>适合电台流列表，按地址去重合并，不会新建歌单</small></span></button>
+        <button type="button" class="export-opt" data-act="m3u-apply" data-target="radioCustom">${I.radio}<span><b>导入到「自定义电台」</b><small>适合自己维护的直播流列表，在「在线电台 → 自定义电台」查看</small></span></button>
+        <div class="ip-list">${preview}</div>
+      </div>`, '');
+  }
+
+  function applyM3U(target) {
+    const d = S.m3uPending;
+    if (!d) return;
+    if ((target === 'radioFav' || target === 'radioCustom')) {
+      if (!window.MusicRadio || !window.MusicRadio.restoreTracks) { toast('电台模块尚未就绪'); return; }
+      const tracks = d.entries.map((e) => ({
+        key: 'radio:m3u:' + e.url, title: e.title, artist: e.artist, cover: '',
+        url: e.url, codec: '', hls: /\.m3u8(?:[?#]|$)/i.test(e.url),
+      }));
+      const added = window.MusicRadio.restoreTracks(target, tracks);
+      toast('已导入 ' + added + ' 个电台到' + (target === 'radioCustom' ? '自定义电台' : '我的电台收藏')
+        + (added < tracks.length ? '（其余已存在）' : ''), 3600);
+    } else {
+      const name = String(d.name || '导入的 M3U').slice(0, 40);
+      const tracks = d.entries.map((e) => ({
+        key: 'link:m3u:' + e.url, source: 'link', id: '',
+        title: e.title, artist: e.artist || '未知歌手', album: '', cover: '',
+        tier: '', qtag: '', dur: e.dur || null, url: e.url, lrcUrl: '', lrcText: '',
+      }));
+      const p = { id: 'pl_' + uid(), name, tracks };
+      S.playlists.unshift(p);
+      ls.set('playlists', S.playlists);
+      closeModal();
+      renderShellNav(); switchView('playlist:' + p.id);
+      toast('已从 M3U 恢复《' + name + '》' + tracks.length + ' 首', 3600);
+    }
+    S.m3uPending = null;
+    if (target === 'radioFav' || target === 'radioCustom') closeModal();
   }
 
   function viewPlaylist(id) {
@@ -658,7 +942,7 @@
         <div><h2>${esc(p.name)}</h2><p class="vsub">${p.tracks.length} 首 · 本地歌单</p></div>
         <div class="vacts">
           ${p.tracks.length ? `<button type="button" class="btn primary" data-act="play-pl" data-id="${p.id}">${I.play}<span>播放全部</span></button>` : ''}
-          <button type="button" class="btn ghost icon-only" data-act="pl-more" data-id="${p.id}" title="更多操作（重命名 / 删除）" aria-label="更多操作">${I.more}</button>
+          <button type="button" class="btn ghost icon-only" data-act="pl-more" data-id="${p.id}" title="更多操作（重命名 / 导出 / 删除）" aria-label="更多操作">${I.more}</button>
         </div>
       </div>
       ${p.tracks.length
@@ -679,8 +963,8 @@
     },
     meting: {
       title: 'Meting 兼容服务说明',
-      body: `<p>填入你自己部署（或别人公开提供）的 Meting 接口地址，播放器会依次用它的 <code>?type=search</code>、<code>?type=url</code>、<code>?type=lrc</code>。</p>
-        <p>添加后会作为可选音源出现在搜索页的标签里。</p>`,
+      body: `<p>内置 Meting 服务（api.qijieya.cn）支持 <code>?type=playlist</code> 读取网易云 / QQ 音乐分享的公开歌单，点「歌单 → 导入歌单」就是用它；另有 <code>?type=search</code>、<code>?type=url</code>、<code>?type=lrc</code>、<code>?type=pic</code>。</p>
+        <p>你也可以填入自己部署（或别人公开提供）的 Meting 兼容地址：添加后会作为可选音源出现在搜索页标签里，内置歌单读取失败时也会用它重试。</p>`,
     },
     lx: {
       title: '洛雪音乐音源（脚本）说明',
@@ -816,25 +1100,31 @@
 
   /* 桌面二级页返回「设置」的面包屑；手机端不生成任何节点 */
   function deskBackHTML(v) {
-    if (!isWide() || (v !== 'sources' && v !== 'radio-custom')) return '';
-    return `<div class="desk-back"><button type="button" data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg><span>返回设置</span></button></div>`;
+    if (!isWide()) return '';
+    const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>';
+    if (v === 'import-playlist') return `<div class="desk-back"><button type="button" data-view="playlists">${arrow}<span>返回歌单</span></button></div>`;
+    if (v === 'radio-import') return `<div class="desk-back"><button type="button" data-view="radio" data-tab="custom">${arrow}<span>返回自定义电台</span></button></div>`;
+    if (v !== 'sources') return '';
+    return `<div class="desk-back"><button type="button" data-view="settings">${arrow}<span>返回设置</span></button></div>`;
   }
 
   function renderMain() {
     const main = $('#main');
-    const v = S.view;
+    let v = S.view;
+    if (v === 'radio-custom') { S.view = v = 'radio'; S.radio.tab = 'custom'; } // 旧入口兼容
     let html;
     if (v === 'search') html = viewSearch();
     else if (v === 'mine') html = viewMine();
     else if (v === 'settings') html = isWide() ? viewSettingsDesk() : viewSettings();
-    else if (v === 'radio' || v === 'radio-fav' || v === 'radio-custom') html = window.MusicRadio ? window.MusicRadio.view(S) : viewSearch();
+    else if (v === 'radio' || v === 'radio-fav' || v === 'radio-import') html = window.MusicRadio ? window.MusicRadio.view(S) : viewSearch();
     else if (v === 'local') html = viewLocal();
     else if (v === 'favorites') html = viewFavorites();
     else if (v === 'playlists') html = viewPlaylists();
+    else if (v === 'import-playlist') html = viewImportPlaylist();
     else if (v.indexOf('playlist:') === 0) html = viewPlaylist(v.slice(9));
     else if (v === 'sources') html = viewSources();
     else html = viewSearch();
-    main.classList.toggle('desk-sub', isWide() && (v === 'sources' || v === 'radio-custom'));
+    main.classList.toggle('desk-sub', isWide() && (v === 'sources' || v === 'radio-import' || v === 'import-playlist'));
     main.innerHTML = deskBackHTML(v) + mineHeaderHTML() + html;
     syncRows();
   }
@@ -1043,6 +1333,7 @@
       return { url: blobUrl, quality: '本地文件', verified: true, via: 'local' };
     }
     if (track.source === 'link') return { url: track.url, quality: '直链', verified: false, via: 'link' };
+    if (track._apiUrl) return { url: H.https(track._apiUrl), quality: '歌单音源', verified: false, via: 'meting' };
     if (track.source === 'meting') {
       const cs = S.meting.find((c) => c.id === track.csId);
       if (!cs) throw new Error('这个自定义音源已被删除');
@@ -1179,7 +1470,9 @@
       S.playing = false;
       renderNowPlaying();
       syncRows();
-      toast('电台连不上：' + reason + '。可能是跨域 / 防盗链或网络波动，换一个电台或稍后再试', 3600);
+      const hlsHint = window.MusicRadio && window.MusicRadio.playHint ? window.MusicRadio.playHint(track) : '';
+      const cleanReason = String(reason || '').replace(/[。.；;\s]+$/, '');
+      toast('电台连不上：' + cleanReason + '。' + (hlsHint ? hlsHint + '；或换一个电台稍后再试' : '可能是跨域 / 防盗链或网络波动，换一个电台或稍后再试'), hlsHint ? 5200 : 3600);
       return;
     }
     let finalHint = '';
@@ -2059,6 +2352,9 @@
         return true;
       }
       case 'new-playlist': openNewPlaylistModal(); return true;
+      case 'import-playlist': switchView('import-playlist'); return true;
+      case 'parse-playlist': parseImportPlaylist(); return true;
+      case 'save-playlist': saveImportedPlaylist(); return true;
       case 'dir-play': {
         const group = el.dataset.group, key = el.dataset.key;
         let list = [];
@@ -2118,10 +2414,37 @@
         if (!p) return true;
         openModal('歌单操作', `<div class="act-menu">
           <button type="button" class="act-menu-item" data-act="rename-pl" data-id="${escAttr(p.id)}">${I.sliders}<span>重命名歌单</span></button>
+          <button type="button" class="act-menu-item" data-act="export-pl" data-id="${escAttr(p.id)}">${I.upload}<span>导出歌单</span></button>
           <button type="button" class="act-menu-item danger" data-act="del-pl" data-id="${escAttr(p.id)}">${I.trash}<span>删除歌单</span></button>
         </div>`, '');
         return true;
       }
+      case 'export-pl': {
+        const p = S.playlists.find((x) => x.id === el.dataset.id);
+        if (p) openExportModal('playlist', p.name, p.tracks);
+        return true;
+      }
+      case 'fav-more': {
+        openModal('我的收藏操作', `<div class="act-menu">
+          <button type="button" class="act-menu-item" data-act="export-fav">${I.upload}<span>导出我的收藏</span></button>
+        </div>`, '');
+        return true;
+      }
+      case 'export-fav': openExportModal('favorites', '我的收藏', S.favorites); return true;
+      case 'radio-more': {
+        const tab = el.dataset.tab === 'custom' ? 'custom' : 'fav';
+        openModal(tab === 'custom' ? '自定义电台操作' : '我的电台操作', `<div class="act-menu">
+          <button type="button" class="act-menu-item" data-act="export-radio-${tab}">${I.upload}<span>${tab === 'custom' ? '导出自定义电台' : '导出我的电台收藏'}</span></button>
+        </div>`, '');
+        return true;
+      }
+      case 'export-radio-fav': openExportModal('radioFav', '我的电台（收藏）', window.MusicRadio ? window.MusicRadio.favTracks() : []); return true;
+      case 'export-radio-custom': openExportModal('radioCustom', '自定义电台', window.MusicRadio ? window.MusicRadio.customTracks() : []); return true;
+      case 'export-m3u': doExportM3U(); return true;
+      case 'export-json': doExportJSON(); return true;
+      case 'restore-json': pickRestoreJSON(); return true;
+      case 'restore-m3u': pickRestoreM3U(); return true;
+      case 'm3u-apply': applyM3U(el.dataset.target); return true;
       case 'rename-pl': {
         const p = S.playlists.find((x) => x.id === el.dataset.id);
         if (!p) return true;
@@ -2187,13 +2510,13 @@
     if (idx >= 0) playFrom(list, idx);
   }
 
-  function switchView(v) {
+  function switchView(v, tab) {
     if (v === 'mine' && isWide()) v = 'search'; // 桌面端没有「我的」聚合页
     const prev = S.view;
     S.view = v;
-    if (window.MusicRadio && v === 'radio' && prev !== 'radio') window.MusicRadio.enter('directory');
+    if (window.MusicRadio && v === 'radio' && tab) window.MusicRadio.enter(tab);
+    else if (window.MusicRadio && v === 'radio' && prev !== 'radio') window.MusicRadio.enter('directory');
     else if (window.MusicRadio && v === 'radio-fav' && prev !== v) window.MusicRadio.enter('fav');
-    else if (window.MusicRadio && v === 'radio-custom' && prev !== v) window.MusicRadio.enter('custom');
     closeRail();
     renderShellNav();
     renderMain();
@@ -2249,7 +2572,7 @@
       const actEl = t.closest('[data-act]');
       if (actEl && handleAction(actEl.dataset.act, actEl, e)) return;
       const viewEl = t.closest('[data-view]');
-      if (viewEl) { switchView(viewEl.dataset.view); return; }
+      if (viewEl) { switchView(viewEl.dataset.view, viewEl.dataset.tab); return; }
       const chipEl = t.closest('[data-chip]');
       if (chipEl) { toggleSourceChip(chipEl.dataset.chip); return; }
       const tabEl = t.closest('.rail-tab');
@@ -2273,6 +2596,12 @@
 
     /* ---- 搜索 ---- */
     $('#btn-settings').addEventListener('click', () => switchView('settings'));
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target && e.target.id === 'import-link') {
+        e.preventDefault(); parseImportPlaylist();
+      }
+    });
 
     $('#search-form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -2473,7 +2802,7 @@
         applyTheme(S.themeChoice, true); // 自动模式跟随 OS；显式选过深浅色则保持用户偏好
       }
     });
-    if (window.MusicRadio) window.MusicRadio.init(S, { ls, toast, renderMain, renderNowPlaying });
+    if (window.MusicRadio) window.MusicRadio.init(S, { ls, toast, renderMain, renderNowPlaying, renderShellNav });
     renderShellNav();
     renderMain();
     renderNowPlaying();

@@ -287,6 +287,74 @@
     return { lrc: fake, trans: '', via: 'lrclib-plain' };
   }
 
+  /* ---------------- 公开歌单导入（走 Meting 的 type=playlist，带 CORS，无需后端） ---------------- */
+
+  // 识别用户从网易云 / QQ 音乐分享出来的公开歌单链接（或纯网易云歌单 ID）
+  function parsePlaylistLink(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return null;
+    if (/^\d+$/.test(s)) return { server: 'netease', id: s };
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); }
+    catch (e) { return null; }
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (/^(music\.163\.com|www\.music\.163\.com|y\.music\.163\.com)$/.test(host)) {
+      const hashQuery = (u.hash.split('?')[1] || '');
+      const id = u.searchParams.get('id') || new URLSearchParams(hashQuery).get('id');
+      if (id && /^\d+$/.test(id) && /playlist/i.test(u.pathname + ' ' + u.hash)) {
+        return { server: 'netease', id };
+      }
+      return null;
+    }
+    if (/(^|\.)y\.qq\.com$/i.test(host)) {
+      const m = u.pathname.match(/\/playlist\/(\d+)/) || u.pathname.match(/\/playsquare\/(\d+)/);
+      const id = (m && m[1]) || u.searchParams.get('disstid') || u.searchParams.get('id')
+        || (u.hash.match(/[?&#]id=(\d+)/) || [])[1];
+      return id && /^\d+$/.test(id) ? { server: 'tencent', id } : null;
+    }
+    return null;
+  }
+
+  // 读取公开歌单曲目列表；返回与 Ausic 搜索结果一致的曲目对象，可直接存进歌单
+  async function fetchPlaylist(server, id, customBase) {
+    const isTx = server === 'tencent';
+    const base = String(customBase || QIJIEYA).trim().replace(/\/+$/, '');
+    if (!base) throw new Error('没有可用的 Meting 服务地址');
+    const url = `${base}/?type=playlist&id=${enc(id)}&server=${enc(isTx ? 'tencent' : 'netease')}`;
+    const d = await getJSON(url, { timeout: 20000 });
+    if (!Array.isArray(d)) {
+      const err = String((d && (d.error || d.message)) || '接口返回的不是歌单列表');
+      throw new Error(err === 'unknown playlist id'
+        ? '没找到这个歌单，请确认链接复制完整、且是公开歌单'
+        : err);
+    }
+    return d.map((it, i) => {
+      const songUrl = String(it.url || '');
+      let sid = '';
+      try { sid = new URL(songUrl).searchParams.get('id') || ''; } catch (e) {}
+      const title = String(it.name || '未知歌曲');
+      const artist = String(it.artist || '未知歌手').replace(/\s*\/\s*/g, ' / ');
+      const cover = coverOf(it.pic);
+      if (isTx) {
+        // Meting 的 QQ 歌单只给 mid，没有数字 id；挂 _apiUrl 让播放直接走 Meting 取链
+        const mid = sid || ('p' + i);
+        return {
+          key: 'tencent:' + mid, source: 'tencent', id: '', mid,
+          title, artist, album: '', cover,
+          quality: '', qtag: '', tier: '', dur: null,
+          _apiUrl: songUrl || undefined,
+        };
+      }
+      const nid = sid || String(i);
+      return {
+        key: 'netease:' + nid, source: 'netease', id: nid, mid: nid,
+        title, artist, album: '', cover,
+        quality: '', qtag: '', tier: '', dur: null,
+      };
+    }).filter((t) => t.title !== '未知歌曲');
+  }
+
   /* ---------------- 自定义：Meting 兼容服务 ---------------- */
 
   function metingProvider(cs) {
@@ -335,7 +403,7 @@
   global.MusicProviders = {
     BUILTIN: { netease, tencent, kuwo },
     ORDER: ['netease', 'tencent', 'kuwo'],
-    metingProvider, lrclibLyric,
+    metingProvider, lrclibLyric, parsePlaylistLink, fetchPlaylist,
     helpers: { enc, https, coverOf, parseDur, fmtInterval, shortQuality, firstArtist, fetchWithTimeout, getText, getJSON },
   };
 })(window);
