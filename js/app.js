@@ -8,7 +8,9 @@
   const { BUILTIN, ORDER, metingProvider, parsePlaylistLink, fetchPlaylist, helpers: H } = MusicProviders;
   const { idb, ls } = MusicStore;
   // Tauri 桌面壳桥接（js/desktop.js）：纯网页 / Aunger OS 内嵌时为 null，桌面增强一律不启用
-  const DK = window.AusicDesktop || null;
+  const DK = window.AusicDesktop || null;               // 桌面壳桥（原生对话框 / 离线缓存 / 更新检测）
+  const MU = window.AusicMobileUpdate || null;          // 手机壳精简桥（仅版本更新检测 / 打开下载页）
+  const UPD = DK || MU;                                 // 统一更新检测入口（纯网页 / OS 内嵌均为 null）
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -606,6 +608,7 @@
             `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
         </div>
       </div>
+      ${MU ? `<div class="mod" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
     </div></section>`;
   }
 
@@ -635,7 +638,7 @@
             `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
         </div>
         ${DK ? `<div class="card" id="dk-cache-card">${dkCacheCardHTML()}</div>
-        <div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
+        <div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : MU ? `<div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
       </div>
     </section>`;
   }
@@ -1931,12 +1934,12 @@
   }
   function dkUpdateCardHTML() {
     const u = S.dkUpdate || {};
-    const cur = DK && DK.version ? 'v' + DK.version : '…';
+    const cur = UPD && UPD.version ? 'v' + UPD.version : '…';
     let tag = '待检测', desc = `当前版本 ${esc(cur)}。启动时会自动检查一次，也可以现在手动检查；只检测不自动安装。`;
     let acts = `<button type="button" class="btn ghost" data-act="check-update"${u.state === 'checking' ? ' disabled' : ''}>${I.search}<span>${u.state === 'checking' ? '正在检查…' : '检查更新'}</span></button>`;
     if (u.state === 'new') {
       tag = '有新版本 v' + esc(u.latest || '');
-      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。下载安装包覆盖安装即可，本地歌单、收藏与缓存都会保留。`;
+      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。下载新安装包覆盖安装即可，本地歌单、收藏${DK ? '与缓存' : ''}都会保留。`;
       acts += `<button type="button" class="btn primary" data-act="open-update">${I.download}<span>前往下载页</span></button>`;
     } else if (u.state === 'latest') {
       tag = '已是最新';
@@ -1950,9 +1953,9 @@
       <div class="dk-acts">${acts}</div>`;
   }
   function renderDkCards() {
-    if (!DK) return;
+    if (!UPD) return;
     const cc = $('#dk-cache-card');
-    if (cc) cc.innerHTML = dkCacheCardHTML();
+    if (cc && DK) cc.innerHTML = dkCacheCardHTML();
     const uc = $('#dk-update-card');
     if (uc) uc.innerHTML = dkUpdateCardHTML();
   }
@@ -1962,12 +1965,12 @@
     if (st) { S.dkCache = st; renderDkCards(); }
   }
   async function dkCheckUpdate(manual) {
-    if (!DK) return;
+    if (!UPD) return;
     if (S.dkUpdate && S.dkUpdate.state === 'checking') return;
     S.dkUpdate = { state: 'checking', latest: '', url: '' };
     renderDkCards();
     try {
-      const r = await DK.checkUpdate();
+      const r = await UPD.checkUpdate();
       if (r && r.error) throw new Error(r.error);
       if (!r || typeof r.hasUpdate !== 'boolean') throw new Error('返回数据异常');
       if (r.hasUpdate) {
@@ -1975,7 +1978,7 @@
         toast('发现新版本 v' + (r.latest || '') + '，可在「设置 → 版本更新」前往下载', 4600);
       } else {
         S.dkUpdate = { state: 'latest', latest: r.latest || '', url: r.url || '' };
-        if (manual) toast('已是最新版本 v' + (r.current || DK.version || ''));
+        if (manual) toast('已是最新版本 v' + (r.current || UPD.version || ''));
       }
     } catch (e) {
       S.dkUpdate = { state: 'error', latest: '', url: '', error: String((e && e.message) || e || '网络不可用') };
@@ -2587,9 +2590,9 @@
         });
         return true;
       }
-      case 'check-update': { if (DK) dkCheckUpdate(true); return true; }
+      case 'check-update': { if (UPD) dkCheckUpdate(true); return true; }
       case 'open-update': {
-        if (DK && S.dkUpdate && S.dkUpdate.url) DK.openUrl(S.dkUpdate.url);
+        if (UPD && S.dkUpdate && S.dkUpdate.url) UPD.openUrl(S.dkUpdate.url);
         return true;
       }
       case 'search-more': runSearch(false); return true;
@@ -3148,11 +3151,11 @@
       getWantPlay: () => wantPlay,
     }; // 调试用句柄
 
-    // 桌面壳：取版本号后自动检查一次更新（仅提示，不自动下载安装）
-    if (DK) {
-      DK.init().then(() => {
+    // 客户端壳（桌面 + 手机）：取版本号后自动检查一次更新（仅提示，不自动下载安装）
+    if (UPD) {
+      UPD.init().then(() => {
         renderDkCards();
-        setTimeout(() => { if (DK.version) dkCheckUpdate(false); }, 3000);
+        setTimeout(() => { if (UPD.version) dkCheckUpdate(false); }, 3000);
       });
     }
 

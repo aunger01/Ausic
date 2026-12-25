@@ -46,7 +46,7 @@ python3 -m http.server 8000
 | Android | `Ausic-*-android-universal.apk` | arm64 + armv7 自签名包，允许「安装未知应用」直接装，可覆盖升级 |
 | iOS | `Ausic-*-ios-unsigned.ipa` | 未签名包，需用 AltStore / SideStore / Sideloadly 以自有 Apple ID 重签后安装 |
 
-桌面壳可在「设置 → 离线缓存 / 版本更新」管理缓存与检查新版；手机壳页面走原有响应式布局，启用安全区适配与左边缘右滑返回（Android 返回键逐级回退）。两者都不改网页端行为。
+桌面壳可在「设置 → 离线缓存 / 版本更新」管理缓存与检查新版；手机壳页面走原有响应式布局，启用安全区适配、左边缘右滑返回（Android 返回键逐级回退）与「设置 → 版本更新」入口。两者都不改网页端行为。
 
 ## 部署与维护
 

@@ -1,6 +1,6 @@
 [package]
 name = "ausic-desktop"
-version = "0.2.3"
+version = "0.2.4"
 description = "Ausic Player desktop client"
 authors = ["aunger01"]
 edition = "2021"

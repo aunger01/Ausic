@@ -1147,12 +1147,17 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 }
 .import-restore .btn{height:32px;flex:none}
 
-/* ---------- 桌面客户端：离线缓存 / 版本更新（只有 Tauri 壳的设置页才会渲染这些节点） ---------- */
+/* ---------- 客户端：离线缓存 / 版本更新（只有 Tauri 壳的设置页才会渲染这些节点） ---------- */
 .dk-opts{display:flex;gap:6px;flex-wrap:wrap}
 .dk-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dk-acts .btn{height:32px}
 .dk-acts .btn:disabled{opacity:.45;cursor:not-allowed}
 .card p.desc b{color:var(--ink);font-weight:620}
+/* 手机壳设置页的「版本更新」用 .mod 版式，与「我的」页卡片风格一致 */
+.mod .card-h{padding:12px 12px 0}
+.mod p.desc{margin:8px 12px 10px;font-size:12.5px;color:var(--ink-2);line-height:1.65}
+.mod p.desc b{color:var(--ink);font-weight:620}
+.mod .dk-acts{padding:0 12px 12px}
 .dk-cache-list{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;padding-right:2px}
 .dk-cache-row{
   display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;

@@ -1,15 +1,38 @@
-/* desktop.js — Tauri 桌面客户端桥接层
- * 纯网页 / 内嵌 Aunger OS 时 window.__TAURI_INTERNALS__ 不存在：这里立刻返回，AusicDesktop = null，
- * 之后 app.js 里所有桌面增强（原生文件对话框、离线缓存、更新检测）都不会启用，网页端行为与之前完全一致。
- * Android / iOS 壳里虽然也有 __TAURI_INTERNALS__，但界面走原有响应式移动端布局、文件选择用系统自带文件选择器，
- * 同样不启用桌面增强（桌面壳专属的缓存落盘 / 更新卡片 / 原生对话框在手机上暂不开放）。 */
+/* desktop.js — Tauri 客户端桥接层
+ * 纯网页 / 内嵌 Aunger OS 时 window.__TAURI_INTERNALS__ 不存在：AusicDesktop 与 AusicMobileUpdate 均为 null，
+ * 所有客户端增强都不会启用，网页端行为与之前完全一致。
+ * Android / iOS 壳里走原有响应式移动端布局、文件选择用系统自带文件选择器，不启用桌面专属的缓存落盘与原生对话框，
+ * 但提供精简桥 AusicMobileUpdate（版本更新检测 / 打开下载页），让手机端设置里也有「版本更新」入口。 */
 (function () {
   'use strict';
   const TI = window.__TAURI_INTERNALS__;
   const UA = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
   const isMobileShell = /Android|iPhone|iPad|iPod/i.test(UA);
-  if (!TI || isMobileShell || typeof TI.invoke !== 'function') { window.AusicDesktop = null; return; }
+  if (!TI || typeof TI.invoke !== 'function') {
+    window.AusicDesktop = null; window.AusicMobileUpdate = null; return;
+  }
   const invoke = (cmd, args) => TI.invoke(cmd, args || {});
+  if (isMobileShell) {
+    const mob = {
+      isMobile: true,
+      version: '',
+      /* 更新检测：成功返回 { current, latest, hasUpdate, url, notes }；失败返回 { error } */
+      checkUpdate() {
+        return invoke('check_update').catch((e) => ({ error: String((e && e.message) || e || '检查更新失败') }));
+      },
+      openUrl(url) {
+        if (!url) return;
+        invoke('open_url', { url }).catch((e) => { console.warn('[mobile] open_url', e); });
+      },
+      async init() {
+        try { mob.version = String((await invoke('app_version')) || ''); } catch (e) { mob.version = ''; }
+        return mob;
+      },
+    };
+    window.AusicDesktop = null;
+    window.AusicMobileUpdate = mob;
+    return;
+  }
   const toBytes = (r) => {
     if (!r) return null;
     if (r instanceof ArrayBuffer) return new Uint8Array(r);
@@ -64,4 +87,5 @@
     },
   };
   window.AusicDesktop = api;
+  window.AusicMobileUpdate = null;
 })();
