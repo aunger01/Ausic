@@ -303,12 +303,13 @@
   };
   function detailHeadHTML(title, opts) {
     opts = opts || {};
-    return `<div class="detail-head">
+    const hasSub = !!opts.sub, hasPlay = !!opts.play;
+    return `<div class="detail-head${hasSub || hasPlay ? '' : ' compact'}">
       <button type="button" class="mine-back-btn" ${opts.back || 'data-view="mine"'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>${esc(opts.backLabel || '我的')}</button>
       <span class="detail-title">${esc(title)}</span>
-      <span class="detail-sub">${esc(opts.sub || '')}</span>
+      ${hasSub ? `<span class="detail-sub">${esc(opts.sub)}</span>` : ''}
       ${opts.more ? `<button type="button" class="detail-more" ${opts.more} title="更多" aria-label="更多操作">${I.more}</button>` : '<span></span>'}
-      ${opts.play ? `<button type="button" class="detail-play" ${opts.play} title="播放全部" aria-label="播放全部">${I.play}</button>` : ''}
+      ${hasPlay ? `<button type="button" class="detail-play" ${opts.play} title="播放全部" aria-label="播放全部">${I.play}</button>` : ''}
     </div>`;
   }
   function mineHeaderHTML() {
@@ -1899,8 +1900,9 @@
     $('#modal-foot').innerHTML = footHTML || '';
     $('#modal').classList.add('show');
     $('#modal').setAttribute('aria-hidden', 'false');
+    // 手机客户端不自动聚焦：避免唤起软键盘与聚焦放大；桌面端保留自动聚焦方便直接输入
     const inp = $('#modal-input');
-    if (inp) { setTimeout(() => inp.focus(), 30); }
+    if (inp && document.documentElement.dataset.shell !== 'mobile') { setTimeout(() => inp.focus(), 30); }
   }
   function closeModal() {
     $('#modal').classList.remove('show');

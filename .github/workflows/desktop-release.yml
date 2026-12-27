@@ -29,6 +29,8 @@ jobs:
           - platform: macos-latest
             # Apple Silicon runner 上交叉编 Intel，合成通用包
             args: '--target universal-apple-darwin'
+            # 去掉资产名里的 universal：Ausic-<ver>-mac.dmg / .app.tar.gz / .sig
+            assetNamePattern: '[name]-[version]-mac[ext]'
 
     runs-on: ${{ matrix.platform }}
 
@@ -80,6 +82,8 @@ jobs:
           releaseDraft: ${{ github.ref_type != 'tag' }}
           prerelease: false
           args: ${{ matrix.args }}
+          # 空 pattern 对 Windows / Linux 无影响，保持 tauri CLI 原资产名（架构标识保留）
+          assetNamePattern: ${{ matrix.assetNamePattern }}
 
   android:
     name: Android APK
@@ -165,7 +169,7 @@ jobs:
           echo "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/ausic-release.jks"
           mkdir -p dist-mobile
           VERSION=$(node -p "require('./package.json').version")
-          OUT="dist-mobile/Ausic-${VERSION}-android-universal.apk"
+          OUT="dist-mobile/Ausic-${VERSION}-android.apk"
           "$BT/zipalign" -p -f 4 "$UNSIGNED" "$RUNNER_TEMP/aligned.apk"
           "$BT/apksigner" sign --ks "$RUNNER_TEMP/ausic-release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --ks-pass env:ANDROID_KEY_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
@@ -196,7 +200,7 @@ jobs:
           gh release upload "$TAG" dist-mobile/* --clobber
 
   ios:
-    name: iOS Unsigned IPA
+    name: iOS IPA
     runs-on: macos-latest
     permissions:
       contents: write

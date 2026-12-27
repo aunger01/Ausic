@@ -16,6 +16,7 @@ const entries = [
   'sw.js',
   'js',
   'apple-touch-icon.png',
+  'app-logo.png',
   'icon-192.png',
   'icon-512.png',
   'icon-1024.png',

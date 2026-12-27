@@ -64,10 +64,10 @@ python3 -m http.server 8000
 | 平台 | 资产 | 说明 |
 |---|---|---|
 | Windows | `Ausic_*-setup.exe` / `.msi` | 首次运行点「更多信息 → 仍要运行」 |
-| Mac | `Ausic_*_universal.dmg` | Apple 芯片与 Intel 通用；被拦截时去「系统设置 → 隐私与安全性 → 仍要打开」 |
+| Mac | `Ausic-*-mac.dmg` | Apple 芯片与 Intel 通用；被拦截时去「系统设置 → 隐私与安全性 → 仍要打开」 |
 | Linux | `.AppImage` / `.deb` / `.rpm` | AppImage 需 WebKitGTK 4.1 |
-| iOS | `Ausic-*-ios*.ipa` | 未签名包，需用 AltStore / SideStore / Sideloadly 以自有 Apple ID 重签后安装 |
-| Android | `Ausic-*-android-universal.apk` | arm64 + armv7 自签名包，允许「安装未知应用」直接装，可覆盖升级 |
+| iOS | `Ausic-*-ios.ipa` | 未签名包，需用 AltStore / SideStore / Sideloadly 以自有 Apple ID 重签后安装 |
+| Android | `Ausic-*-android.apk` | arm64 + armv7 自签名包，允许「安装未知应用」直接装，可覆盖升级 |
 | Web | 静态页面 | 本地 HTTP 服务或任意静态托管，安装到桌面 / 主屏幕即可 |
 
 桌面壳可在「设置 → 离线缓存 / 版本更新」管理缓存与检查新版；手机壳页面走原有响应式布局，启用安全区适配、左边缘右滑返回（Android 返回键逐级回退）与「设置 → 版本更新」入口。两者都不改网页端行为。

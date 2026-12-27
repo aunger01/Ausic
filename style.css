@@ -79,6 +79,28 @@ html[data-shell="desktop"] .win{
 }
 /* 外层真窗口标题栏已有图标 + 应用名，隐藏页面内重复的左上角品牌；保留 188px 占位让搜索框仍然居中 */
 html[data-shell="desktop"] .brand{visibility:hidden}
+/* 手机客户端（Tauri Android / iOS 壳）：按原生 App 处理触控，禁双指 / 双击缩放与橡皮筋；
+   网页端与 Aunger OS 内嵌版不设 data-shell="mobile"，浏览器缩放能力保持正常 */
+html[data-shell="mobile"],html[data-shell="mobile"] body{
+  touch-action:pan-y;overscroll-behavior-y:contain;-webkit-text-size-adjust:100%;
+}
+html[data-shell="mobile"] button,html[data-shell="mobile"] input{
+  -webkit-tap-highlight-color:transparent;
+}
+/* 手机客户端二级页（我的收藏 / 歌单详情 / 导入歌单等）：返回栏与标题吸顶，不随长列表滚走；
+   #main 手机端有 12px 内边距，用负 margin + top:-12px 让吸顶栏贴齐窗口顶边并铺满全宽 */
+html[data-shell="mobile"] .detail-head{
+  position:sticky;top:-12px;z-index:20;
+  margin:-12px -12px 0;padding:12px 12px 6px;
+  background:var(--win);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+}
+/* 无副标题 / 播放键的二级页（导入歌单、导入电台、设置等）只吸顶返回栏单行，不浪费空白一行 */
+html[data-shell="mobile"] .detail-head.compact{
+  grid-template-rows:38px;
+  grid-template-areas:"back title more";
+  padding:12px 12px 2px;
+}
 
 /* ---------- 顶栏 ---------- */
 .topbar{
@@ -1086,9 +1108,19 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
 /* ---------- 输入框防 iOS 聚焦放大：字号不低于 16px ---------- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (max-width:980px){
-  .searchbox input,.lx-url-row input,.field input,.field select,.field textarea,.r-search input{font-size:16px}
+  .searchbox input,.lx-url-row input,.field input,.field select,.field textarea,.r-search input,
+  .modal-foot input,html .import-row input{font-size:16px}
   .searchbox input{line-height:1.35}
 }
+/* 手机客户端壳不依赖屏幕宽度（含 iPad 壳），所有输入框统一 16px，避免聚焦时 WebView 放大整页 */
+html[data-shell="mobile"] .searchbox input,
+html[data-shell="mobile"] .lx-url-row input,
+html[data-shell="mobile"] .field input,
+html[data-shell="mobile"] .field select,
+html[data-shell="mobile"] .field textarea,
+html[data-shell="mobile"] .r-search input,
+html[data-shell="mobile"] .modal-foot input,
+html[data-shell="mobile"] .import-row input{font-size:16px}
 
 /* ---------- 主题色板（仅音乐应用内，与深浅模式自由组合） ---------- */
 :root[data-accent="green"]{--a:34,178,134;--a2:64,156,220;--a-ink:#128364;--a-ink-d:#6ce0b8}
