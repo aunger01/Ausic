@@ -95,6 +95,55 @@ struct UpdateInfo {
     has_update: bool,
     url: String,
     notes: String,
+    /// 匹配当前平台的安装包（文件名 / 下载地址 / 字节数）；没匹配到则为空串
+    asset_name: String,
+    asset_url: String,
+    asset_size: u64,
+}
+
+/// 应用内更新：流式下载安装包与取消标记
+struct UpdateState {
+    http: reqwest::Client,
+    downloading: AtomicBool,
+    cancel: AtomicBool,
+}
+
+/// 按当前平台从 Release 资产里挑安装包：Windows 优先 NSIS setup.exe，macOS 取 dmg，Linux 取 AppImage，手机取 apk / ipa
+fn pick_update_asset(v: &serde_json::Value) -> (String, String, u64) {
+    let assets = match v.get("assets").and_then(|a| a.as_array()) {
+        Some(a) => a,
+        None => return (String::new(), String::new(), 0),
+    };
+    let pats: &[&str] = if cfg!(target_os = "windows") {
+        &["setup.exe", ".msi"]
+    } else if cfg!(target_os = "macos") {
+        &["-mac.dmg", ".dmg"]
+    } else if cfg!(target_os = "android") {
+        &[".apk"]
+    } else if cfg!(target_os = "ios") {
+        &[".ipa"]
+    } else {
+        &[".appimage", ".deb", ".rpm"]
+    };
+    for pat in pats {
+        for a in assets {
+            let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+            let low = name.to_ascii_lowercase();
+            if !low.ends_with(pat) {
+                continue;
+            }
+            let url = a
+                .get("browser_download_url")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            if !url.starts_with("https://") {
+                continue;
+            }
+            let size = a.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+            return (name.to_string(), url.to_string(), size);
+        }
+    }
+    (String::new(), String::new(), 0)
 }
 
 /// 桌面壳：关闭窗口行为（每次询问 / 最小化到托盘 / 直接退出）与托盘状态
@@ -1036,6 +1085,9 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
             has_update: false,
             url: RELEASES_PAGE.to_string(),
             notes: String::new(),
+            asset_name: String::new(),
+            asset_url: String::new(),
+            asset_size: 0,
         });
     }
     if !status.is_success() {
@@ -1065,7 +1117,7 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
         .and_then(|x| x.as_str())
         .unwrap_or("")
         .chars()
-        .take(1000)
+        .take(6000)
         .collect();
     if latest.is_empty() {
         return Ok(UpdateInfo {
@@ -1074,16 +1126,222 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
             has_update: false,
             url,
             notes: String::new(),
+            asset_name: String::new(),
+            asset_url: String::new(),
+            asset_size: 0,
         });
     }
     let has_update = ver_cmp(&latest, &current) > 0;
+    let (asset_name, asset_url, asset_size) = if has_update {
+        pick_update_asset(&v)
+    } else {
+        (String::new(), String::new(), 0)
+    };
     Ok(UpdateInfo {
         current,
         latest,
         has_update,
         url,
         notes,
+        asset_name,
+        asset_url,
+        asset_size,
     })
+}
+
+/* ---------------- 应用内更新：下载安装包 / 启动安装 ---------------- */
+
+async fn download_update(
+    app: &AppHandle,
+    ustate: &UpdateState,
+    url: &str,
+) -> Result<String, String> {
+    if !url.starts_with("https://github.com/") {
+        return Err("下载地址不合法".into());
+    }
+    let raw = url
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("");
+    let name: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect();
+    if name.is_empty() || name.starts_with('.') {
+        return Err("无法识别安装包文件名".into());
+    }
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map(|d| d.join("updates"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("ausic-updates"));
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建下载目录：{}", e))?;
+    // 清掉旧版本安装包，避免多个大文件堆积
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.is_file() && p.file_name().and_then(|s| s.to_str()) != Some(name.as_str()) {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+    let dest = dir.join(&name);
+    let resp = ustate
+        .http
+        .get(url)
+        .header("User-Agent", "Ausic-Desktop")
+        .send()
+        .await
+        .map_err(|e| format!("连接下载服务器失败：{}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("下载失败：HTTP {}", resp.status().as_u16()));
+    }
+    let total = resp.content_length().unwrap_or(0);
+    // 磁盘余量检查：留 200MB
+    if let Ok(free) = fs2::available_space(&dir) {
+        if free < total.saturating_add(200 * 1024 * 1024) {
+            return Err("磁盘剩余空间不足，无法下载更新".into());
+        }
+    }
+    let tmp = dir.join(format!("{}.part", name));
+    let mut f = fs::File::create(&tmp).map_err(|e| format!("无法写入下载文件：{}", e))?;
+    let mut body = resp.bytes_stream();
+    let mut done: u64 = 0;
+    let mut last_emit: u64 = 0;
+    loop {
+        if ustate.cancel.load(Ordering::SeqCst) {
+            drop(f);
+            let _ = fs::remove_file(&tmp);
+            return Err("已取消下载".into());
+        }
+        match body.next().await {
+            None => break,
+            Some(Err(e)) => {
+                drop(f);
+                let _ = fs::remove_file(&tmp);
+                return Err(format!("下载中断：{}", e));
+            }
+            Some(Ok(chunk)) => {
+                if let Err(e) = f.write_all(&chunk) {
+                    drop(f);
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("写入失败：{}", e));
+                }
+                done += chunk.len() as u64;
+                if done - last_emit >= 256 * 1024 || (total > 0 && done >= total) {
+                    last_emit = done;
+                    let _ = app.emit(
+                        "update://progress",
+                        serde_json::json!({ "downloaded": done, "total": total }),
+                    );
+                }
+            }
+        }
+    }
+    drop(f);
+    if ustate.cancel.load(Ordering::SeqCst) {
+        let _ = fs::remove_file(&tmp);
+        return Err("已取消下载".into());
+    }
+    if total > 0 && done < total {
+        let _ = fs::remove_file(&tmp);
+        return Err("下载不完整，请重试".into());
+    }
+    if let Err(e) = fs::rename(&tmp, &dest) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("保存安装包失败：{}", e));
+    }
+    let _ = app.emit(
+        "update://progress",
+        serde_json::json!({ "downloaded": done, "total": if total > 0 { total } else { done }, "done": true }),
+    );
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn update_download(
+    app: AppHandle,
+    ustate: State<'_, UpdateState>,
+    url: String,
+) -> Result<String, String> {
+    if ustate.downloading.swap(true, Ordering::SeqCst) {
+        return Err("已有更新正在下载".into());
+    }
+    ustate.cancel.store(false, Ordering::SeqCst);
+    let r = download_update(&app, &ustate, &url).await;
+    ustate.downloading.store(false, Ordering::SeqCst);
+    r
+}
+
+#[tauri::command]
+fn update_cancel(ustate: State<'_, UpdateState>) {
+    ustate.cancel.store(true, Ordering::SeqCst);
+}
+
+/// 下载完成后启动安装：Windows 运行安装程序后退出自身；macOS 打开 dmg；Linux AppImage 自替换 / 其余打开所在文件夹
+#[tauri::command]
+fn update_install(app: AppHandle, path: String) -> Result<String, String> {
+    let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("安装包不存在，请重新下载".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new(&p)
+            .spawn()
+            .map_err(|e| format!("无法启动安装程序：{}", e))?;
+        let h = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            h.exit(0);
+        });
+        return Ok(String::new());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        std::process::Command::new("open")
+            .arg(&p)
+            .spawn()
+            .map_err(|e| format!("无法打开安装镜像：{}", e))?;
+        return Ok("已打开 dmg 安装镜像，请把 Ausic 拖入「应用程序」完成更新".into());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let is_appimage = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase().ends_with(".appimage"))
+            .unwrap_or(false);
+        if is_appimage {
+            if let Ok(cur) = std::env::current_exe() {
+                fs::copy(&p, &cur).map_err(|e| format!("替换程序失败：{}", e))?;
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&cur, fs::Permissions::from_mode(0o755));
+                }
+                let _ = std::process::Command::new(&cur).spawn();
+                let h = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(400));
+                    h.exit(0);
+                });
+                return Ok(String::new());
+            }
+        }
+        if let Some(dir) = p.parent() {
+            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        }
+        return Ok("安装包已保存，请用软件包管理器安装（deb / rpm）".into());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        return Ok(format!("安装包已保存到：{}", path));
+    }
 }
 
 #[tauri::command]
@@ -1153,6 +1411,16 @@ pub fn run() {
                 close_file,
                 quitting: AtomicBool::new(false),
             });
+            let update_http = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(15))
+                .timeout(Duration::from_secs(1800))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new());
+            app.manage(UpdateState {
+                http: update_http,
+                downloading: AtomicBool::new(false),
+                cancel: AtomicBool::new(false),
+            });
             #[cfg(desktop)]
             setup_tray(app)?;
             #[cfg(windows)]
@@ -1208,6 +1476,9 @@ pub fn run() {
             cache_set_dir,
             cache_export,
             check_update,
+            update_download,
+            update_cancel,
+            update_install,
             app_version,
             shell_state,
             shell_set_close_action,

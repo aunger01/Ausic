@@ -1970,6 +1970,7 @@
     if (inp && document.documentElement.dataset.shell !== 'mobile') { setTimeout(() => inp.focus(), 30); }
   }
   function closeModal() {
+    updAbort();
     $('#modal').classList.remove('show');
     $('#modal').setAttribute('aria-hidden', 'true');
     S.modalTrack = null;
@@ -2135,12 +2136,12 @@
   function dkUpdateCardHTML() {
     const u = S.dkUpdate || {};
     const cur = UPD && UPD.version ? 'v' + UPD.version : '…';
-    let tag = '待检测', desc = `当前版本 ${esc(cur)}。启动时会自动检查一次，也可以现在手动检查；只检测不自动安装。`;
+    let tag = '待检测', desc = `当前版本 ${esc(cur)}。启动时会自动检查一次，也可以现在手动检查。`;
     let acts = `<button type="button" class="btn ghost" data-act="check-update"${u.state === 'checking' ? ' disabled' : ''}>${I.search}<span>${u.state === 'checking' ? '正在检查…' : '检查更新'}</span></button>`;
     if (u.state === 'new') {
       tag = '有新版本 v' + esc(u.latest || '');
-      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。下载新安装包覆盖安装即可，本地歌单、收藏${DK ? '与缓存' : ''}都会保留。`;
-      acts += `<button type="button" class="btn primary" data-act="open-update">${I.download}<span>前往下载页</span></button>`;
+      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。点「检查更新」或「下载更新」可在应用内直接下载并安装，本地歌单、收藏${DK ? '与缓存' : ''}都会保留。`;
+      acts += `<button type="button" class="btn primary" data-act="open-update">${I.download}<span>下载更新</span></button>`;
     } else if (u.state === 'latest') {
       tag = '已是最新';
       desc = `当前版本 ${esc(cur)}，已是最新正式版。`;
@@ -2191,6 +2192,167 @@
     const st = await DK.cacheStats();
     if (st) { S.dkCache = st; renderDkCards(); }
   }
+  /* ---------------- 应用内更新弹窗：更新日志 / 下载进度 / 启动安装 ---------------- */
+  var updDl = null;   // 当前下载任务状态：{ state:'idle'|'downloading'|'done'|'installing', dest, done, total, error }
+  function fmtMB(n) {
+    const v = Number(n) || 0;
+    if (v >= 1024 * 1024 * 1024) return (v / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    return (v / 1024 / 1024).toFixed(v >= 10 * 1024 * 1024 ? 1 : 2) + ' MB';
+  }
+  /* 把 Release 正文的简单 Markdown 渲染成弹窗里的排版（标题 / 列表 / 加粗 / 行内代码），其余按纯文本转义 */
+  function renderNotesHTML(md) {
+    const inline = (t) => esc(t)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>');
+    const lines = String(md || '').replace(/\r/g, '').split('\n');
+    let out = '', list = false;
+    const closeList = () => { if (list) { out += '</ul>'; list = false; } };
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) { closeList(); continue; }
+      let m;
+      if ((m = line.match(/^#{1,6}\s+(.*)$/))) { closeList(); out += `<h4>${inline(m[1])}</h4>`; }
+      else if ((m = line.match(/^[-*•]\s+(.*)$/))) {
+        if (!list) { out += '<ul>'; list = true; }
+        out += `<li>${inline(m[1])}</li>`;
+      } else { closeList(); out += `<p>${inline(line)}</p>`; }
+    }
+    closeList();
+    return out || '<p class="upd-empty">本次更新没有附带说明。</p>';
+  }
+  function updProgressHTML() {
+    const d = updDl || {};
+    const done = Number(d.done) || 0, total = Number(d.total) || 0;
+    const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(done / total * 100))) : 0;
+    if (d.state === 'done') {
+      if (d.error) {
+        return `<div class="upd-prog done"><div class="upd-bar"><i style="width:100%"></i></div>
+          <div class="upd-prog-row"><span>下载完成（${fmtMB(done)}）</span><b>100%</b></div>
+          <div class="upd-note err">${esc(d.error)}</div></div>`;
+      }
+      return `<div class="upd-prog done"><div class="upd-bar"><i style="width:100%"></i></div>
+        <div class="upd-prog-row"><span>下载完成（${fmtMB(done)}），可以安装</span><b>100%</b></div>
+        ${d.note ? `<div class="upd-note">${esc(d.note)}</div>` : ''}</div>`;
+    }
+    if (d.state === 'installing') {
+      return `<div class="upd-prog done"><div class="upd-bar"><i style="width:100%"></i></div>
+        <div class="upd-prog-row"><span>正在启动安装程序…</span><b></b></div></div>`;
+    }
+    if (d.state === 'downloading') {
+      const left = total > 0 ? ` / ${fmtMB(total)}` : '';
+      return `<div class="upd-prog"><div class="upd-bar"><i id="upd-fill" style="width:${total > 0 ? pct : 8}%"></i></div>
+        <div class="upd-prog-row"><span id="upd-prog-text">正在下载 ${fmtMB(done)}${left}</span><b id="upd-prog-pct">${total > 0 ? pct + '%' : ''}</b></div></div>`;
+    }
+    if (d.error) {
+      return `<div class="upd-prog err"><div class="upd-prog-row"><span>${esc(d.error)}</span><b></b></div></div>`;
+    }
+    return '';
+  }
+  function updFootHTML() {
+    const d = updDl || {};
+    const url = (S.dkUpdate && S.dkUpdate.url) || '';
+    const link = url ? `<button type="button" class="btn ghost sm" data-act="update-releases">${I.external}<span>发布页</span></button>` : '';
+    if (d.state === 'downloading') {
+      return `<button type="button" class="btn ghost" data-act="update-cancel">取消下载</button>${link}<span class="upd-foot-sp"></span>`;
+    }
+    if (d.state === 'done') {
+      return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn primary" data-act="update-install">${I.download}<span>立即安装</span></button>`;
+    }
+    if (d.state === 'installing') {
+      return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn primary" disabled>正在安装…</button>`;
+    }
+    return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn primary" data-act="update-start"${S.dkUpdate && S.dkUpdate.assetUrl ? '' : ' disabled'}>${I.download}<span>${d.error ? '重新下载' : '下载更新'}</span></button>`;
+  }
+  function updModalHTML() {
+    const u = S.dkUpdate || {};
+    const cur = UPD && UPD.version ? 'v' + UPD.version : '';
+    const meta = [cur ? `当前 ${cur}` : '', u.assetName || '', u.assetSize ? fmtMB(u.assetSize) : ''].filter(Boolean).join(' · ');
+    return `<div class="upd-head">
+        <div class="upd-title"><span class="upd-badge">新版本</span><b>v${esc(u.latest || '')}</b></div>
+        <div class="upd-meta">${esc(meta)}</div>
+      </div>
+      <div class="upd-notes">${renderNotesHTML(u.notes || '')}</div>
+      <div id="upd-prog-wrap">${updProgressHTML()}</div>`;
+  }
+  function renderUpdateModal() {
+    if (!$('#modal').classList.contains('show')) return;
+    $('#modal-body').innerHTML = updModalHTML();
+    $('#modal-foot').innerHTML = updFootHTML();
+  }
+  function updPaintProgress() {
+    const wrap = $('#upd-prog-wrap');
+    if (!wrap || !updDl) return;
+    if (updDl.state !== 'downloading') { wrap.innerHTML = updProgressHTML(); return; }
+    const done = Number(updDl.done) || 0, total = Number(updDl.total) || 0;
+    const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(done / total * 100))) : 0;
+    const fill = $('#upd-fill'), txt = $('#upd-prog-text'), pc = $('#upd-prog-pct');
+    if (fill) fill.style.width = total > 0 ? pct + '%' : '8%';
+    if (txt) txt.textContent = '正在下载 ' + fmtMB(done) + (total > 0 ? ' / ' + fmtMB(total) : '');
+    if (pc) pc.textContent = total > 0 ? pct + '%' : '';
+  }
+  function openUpdateModal() {
+    const u = S.dkUpdate || {};
+    if (!UPD || u.state !== 'new') return;
+    updDl = { state: 'idle', dest: '', done: 0, total: Number(u.assetSize) || 0, error: '' };
+    openModal('发现新版本 v' + (u.latest || ''), updModalHTML(), updFootHTML());
+  }
+  function updAbort() {
+    if (updDl && updDl.state === 'downloading' && UPD && UPD.updateCancel) {
+      updDl.state = 'cancelled';
+      try { UPD.updateCancel(); } catch (e) {}
+    }
+  }
+  async function updStartDownload() {
+    const u = S.dkUpdate || {};
+    if (!UPD || !u.assetUrl || !updDl) return;
+    if (updDl.state === 'downloading' || updDl.state === 'installing') return;
+    updDl = { state: 'downloading', dest: '', done: 0, total: Number(u.assetSize) || 0, error: '' };
+    renderUpdateModal();
+    let r;
+    try { r = await UPD.updateDownload(u.assetUrl); }
+    catch (e) { r = { error: String((e && e.message) || e || '下载失败') }; }
+    if (!updDl || updDl.state === 'cancelled') return;   // 弹窗已关闭 / 用户取消
+    if (typeof r === 'string' && r) {
+      updDl.state = 'done';
+      updDl.dest = r;
+      if (updDl.total > 0) updDl.done = updDl.total;
+    } else {
+      const err = (r && r.error) || '下载失败';
+      updDl.error = /取消/.test(err) ? '已取消下载' : err;
+      updDl.state = 'idle';
+    }
+    renderUpdateModal();
+  }
+  async function updInstallNow() {
+    if (!UPD || !updDl || updDl.state !== 'done' || !updDl.dest) return;
+    updDl.state = 'installing';
+    renderUpdateModal();
+    let r;
+    try { r = await UPD.updateInstall(updDl.dest); }
+    catch (e) { r = { error: String((e && e.message) || e || '无法启动安装') }; }
+    if (r && r.error) {
+      updDl.state = 'done';
+      updDl.error = r.error;
+      renderUpdateModal();
+      return;
+    }
+    if (typeof r === 'string' && r) {
+      // macOS / Linux / 手机端：安装包已打开或已保存，弹窗里给出下一步提示
+      updDl.state = 'done';
+      updDl.note = r;
+      toast(r, 5200);
+      renderUpdateModal();
+    }
+    // Windows：安装器已启动，后端随即退出应用
+  }
+  if (UPD && UPD.on) {
+    UPD.on('update://progress', (p) => {
+      if (!updDl || updDl.state !== 'downloading' || !p) return;
+      updDl.done = Number(p.downloaded) || 0;
+      if (Number(p.total) > 0) updDl.total = Number(p.total);
+      updPaintProgress();
+    });
+  }
   async function dkCheckUpdate(manual) {
     if (!UPD) return;
     if (S.dkUpdate && S.dkUpdate.state === 'checking') return;
@@ -2201,8 +2363,12 @@
       if (r && r.error) throw new Error(r.error);
       if (!r || typeof r.hasUpdate !== 'boolean') throw new Error('返回数据异常');
       if (r.hasUpdate) {
-        S.dkUpdate = { state: 'new', latest: r.latest || '', url: r.url || '' };
-        toast('发现新版本 v' + (r.latest || '') + '，可在「设置 → 版本更新」前往下载', 4600);
+        S.dkUpdate = {
+          state: 'new', latest: r.latest || '', url: r.url || '', notes: r.notes || '',
+          assetName: r.assetName || '', assetUrl: r.assetUrl || '', assetSize: Number(r.assetSize) || 0,
+        };
+        if (manual) openUpdateModal();
+        else toast('发现新版本 v' + (r.latest || '') + '，可在「设置 → 版本更新」下载', 4600);
       } else {
         S.dkUpdate = { state: 'latest', latest: r.latest || '', url: r.url || '' };
         if (manual) toast('已是最新版本 v' + (r.current || UPD.version || ''));
@@ -2995,7 +3161,11 @@
         return true;
       }
       case 'check-update': { if (UPD) dkCheckUpdate(true); return true; }
-      case 'open-update': {
+      case 'open-update': { openUpdateModal(); return true; }
+      case 'update-start': { updStartDownload(); return true; }
+      case 'update-cancel': { updAbort(); if (updDl) { updDl.state = 'idle'; updDl.error = '已取消下载'; updDl.done = 0; } renderUpdateModal(); return true; }
+      case 'update-install': { updInstallNow(); return true; }
+      case 'update-releases': {
         if (UPD && S.dkUpdate && S.dkUpdate.url) UPD.openUrl(S.dkUpdate.url);
         return true;
       }

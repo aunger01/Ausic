@@ -1,20 +1,20 @@
 /* Ausic Player · 离线缓存（仅同源静态资源，不缓存第三方音源 API 与音频流） */
-const CACHE = 'ausic-v37';
+const CACHE = 'ausic-v38';
 const SHELL = [
   '/',
   '/index.html',
   '/manifest.json',
   '/apple-touch-icon.png',
   '/icon-192.png',
-  '/app-logo.png?v=20261227-37',
+  '/app-logo.png?v=20261227-38',
   '/icon-512.png',
-  '/style.css?v=20261227-37',
-  '/js/store.js?v=20261227-37',
-  '/js/providers.js?v=20261227-37',
-  '/js/lx.js?v=20261227-37',
-  '/js/radio.js?v=20261227-37',
-  '/js/desktop.js?v=20261227-37',
-  '/js/app.js?v=20261227-37',
+  '/style.css?v=20261227-38',
+  '/js/store.js?v=20261227-38',
+  '/js/providers.js?v=20261227-38',
+  '/js/lx.js?v=20261227-38',
+  '/js/radio.js?v=20261227-38',
+  '/js/desktop.js?v=20261227-38',
+  '/js/app.js?v=20261227-38',
 ];
 
 self.addEventListener('install', (e) => {

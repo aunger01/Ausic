@@ -45,9 +45,25 @@
     cacheClear() { return invoke('cache_clear').catch(() => null); },
     cacheSetLimit(limit) { return invoke('cache_set_limit', { limit }).catch(() => null); },
     cacheSetEnabled(enabled) { return invoke('cache_set_enabled', { enabled: !!enabled }).catch(() => null); },
-    /* 更新检测：成功返回 { current, latest, hasUpdate, url, notes }；失败返回 { error } */
+    /* 更新检测：成功返回 { current, latest, hasUpdate, url, notes, assetName, assetUrl, assetSize }；失败返回 { error } */
     checkUpdate() {
       return invoke('check_update').catch((e) => ({ error: String((e && e.message) || e || '检查更新失败') }));
+    },
+    /* 应用内更新：流式下载安装包（进度走 update://progress 事件）；成功返回保存路径字符串，失败返回 { error } */
+    updateDownload(url) {
+      return invoke('update_download', { url }).catch((e) => ({ error: String((e && e.message) || e || '下载失败') }));
+    },
+    updateCancel() { return invoke('update_cancel').catch(() => {}); },
+    /* 启动安装：成功返回提示文案（空串表示已启动安装器并即将退出）；失败返回 { error } */
+    updateInstall(path) {
+      return invoke('update_install', { path }).catch((e) => ({ error: String((e && e.message) || e || '无法启动安装') }));
+    },
+    /* 监听壳事件（桌面与手机壳共用）：走 Tauri 原生事件通道，回调只收 payload */
+    on(event, cb) {
+      try {
+        const handler = TI.transformCallback((e) => { try { cb(e && e.payload); } catch (err) { console.warn('[shell] event ' + event, err); } });
+        return invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler }).catch(() => null);
+      } catch (e) { console.warn('[shell] listen ' + event, e); return Promise.resolve(null); }
     },
     async init() {
       try { api.version = String((await invoke('app_version')) || ''); } catch (e) { api.version = ''; }
@@ -81,13 +97,6 @@
     api.shellHide = () => invoke('shell_hide_to_tray').catch(() => {});
     api.shellQuit = () => invoke('shell_quit').catch(() => {});
     api.shellSetPlaying = (playing) => { invoke('shell_set_playing', { playing: !!playing }).catch(() => {}); };
-    /* 监听壳事件：走 Tauri 原生事件通道（listen 默认 Any 目标），回调只收 payload */
-    api.on = (event, cb) => {
-      try {
-        const handler = TI.transformCallback((e) => { try { cb(e && e.payload); } catch (err) { console.warn('[shell] event ' + event, err); } });
-        return invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler }).catch(() => null);
-      } catch (e) { console.warn('[shell] listen ' + event, e); return Promise.resolve(null); }
-    };
   }
   window.AusicDesktop = api;
   window.AusicMobileUpdate = api;
