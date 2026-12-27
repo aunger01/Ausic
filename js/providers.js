@@ -11,6 +11,12 @@
   const LRCLIB = 'https://lrclib.net/api';
   const GD = 'https://music-api.gdstudio.xyz/api.php'; // 备用公共接口（搜索 / 取链，网易云可用）
   const OIAPI = 'https://oiapi.net/api/Kuwo';         // 酷我搜索（只给搜索列表，不给直链）
+  // 网易云搜索的 Meting 备用实例（公开公益服务，返回速度快、带封面；搜索无分页参数，只用于第一页）
+  const METING_SEARCH = [
+    'https://api.qijieya.cn/meting/',
+    'https://meting.hoyoo.dev/api',
+    'https://meting-ve.2333332.xyz/api',
+  ];
 
   /* ---------------- 基础工具 ---------------- */
 
@@ -27,6 +33,22 @@
     if (!u) return '';
     if (/music\.126\.net/.test(u) && !/[?&]param=/.test(u)) u += '?param=240y240';
     return u;
+  }
+
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  function isTimeoutErr(e) {
+    const m = (e && e.message) || '';
+    return !!e && (e.name === 'AbortError' || /aborted|timeout|超时/i.test(m));
+  }
+  // 公共接口偶尔瞬时抽风：失败后隔一小会儿原样再试一次（只一次，避免刷接口）。
+  // 已经等到超时的就不再重试——再等一轮只会让用户白等，直接交给下一个备用。
+  async function retryOnce(fn, delay) {
+    try { return await fn(); }
+    catch (e) {
+      if (isTimeoutErr(e)) throw e;
+      await sleep(delay == null ? 450 : delay);
+      return await fn();
+    }
   }
 
   async function fetchWithTimeout(url, opts) {
@@ -84,9 +106,31 @@
   }
 
   async function gdSearch(source, q, page, limit) {
-    const d = await getJSON(`${GD}?types=search&source=${enc(source)}&name=${enc(q)}&count=${limit || 20}&pages=${page || 1}`, { timeout: 6000 });
+    const d = await getJSON(`${GD}?types=search&source=${enc(source)}&name=${enc(q)}&count=${limit || 20}&pages=${page || 1}`, { timeout: 8000 });
     if (!Array.isArray(d)) throw new Error('备用搜索接口返回格式不认识');
     return d;
+  }
+
+  // Meting 搜索返回 [{ name/artist 或 title/author, url(=…&id=歌曲ID), pic, lrc }]，统一成 Ausic 曲目结构
+  function metingSearchTracks(arr, limit) {
+    if (!Array.isArray(arr)) throw new Error('Meting 搜索返回格式不认识');
+    const out = [];
+    for (const it of arr) {
+      let id = '';
+      try { id = new URL(String(it.url || '')).searchParams.get('id') || ''; } catch (e) { /* 解析失败跳过 */ }
+      if (!id) continue;
+      const artist = String(it.artist || it.author || '未知歌手').split('/').map((x) => x.trim()).filter(Boolean).join(' / ');
+      out.push({
+        key: 'netease:' + id, source: 'netease', id: String(id), mid: String(id),
+        title: it.name || it.title || '未知歌曲',
+        artist: artist || '未知歌手',
+        album: '',
+        cover: coverOf(it.pic || ''),
+        quality: '', qtag: '', tier: '', dur: null,
+      });
+      if (limit && out.length >= limit) break;
+    }
+    return out;
   }
 
   /* ---------------- 内置：网易云 ---------------- */
@@ -94,8 +138,12 @@
   const netease = {
     id: 'netease', name: '网易云', tone: 'wy',
     async search(q, page, limit) {
+      const lim = limit || 20;
+      const pg = page || 1;
+      // 1) 主接口 vkeys：公共接口偶尔瞬时返回 503 / 超时，失败先原地重试一次（超时不重试）
+      let primaryErr;
       try {
-        const d = await getJSON(`${VKEYS}/netease?word=${enc(q)}&page=${page || 1}&num=${limit || 20}`);
+        const d = await retryOnce(() => getJSON(`${VKEYS}/netease?word=${enc(q)}&page=${pg}&num=${lim}`, { timeout: 6000 }));
         if (!d || d.code !== 200 || !Array.isArray(d.data)) throw new Error((d && d.message) || '网易云搜索失败');
         return d.data.map((s) => ({
           key: 'netease:' + s.id,
@@ -107,22 +155,32 @@
           quality: s.quality || '', qtag: shortQuality(s.quality),
           tier: '', dur: null,
         }));
-      } catch (e1) {
-        // 主接口失败（被限流 / 网络不通）→ 换 gdstudio 备用；备用也失败就把主错误抛出去
-        try {
-          const arr = await gdSearch('netease', q, page, limit);
-          return arr.map((it) => ({
-            key: 'netease:' + (it.url_id || it.id),
-            source: 'netease', id: String(it.url_id || it.id), mid: String(it.url_id || it.id),
-            title: it.name || '未知歌曲',
-            artist: Array.isArray(it.artist) ? it.artist.join(' / ') : String(it.artist || '未知歌手'),
-            album: it.album || '',
-            cover: '',
-            quality: '', qtag: '',
-            tier: '', dur: parseDur(it.duration),
-          }));
-        } catch (e2) { throw e1; }
+      } catch (e1) { primaryErr = e1; }
+      // 2) 备用一：Meting 公共实例（快、带封面；只覆盖第一页，每个实例试一次）
+      if (pg === 1) {
+        for (const base of METING_SEARCH) {
+          try {
+            const arr = await getJSON(`${base}?type=search&id=${enc(q)}&server=netease`, { timeout: 6000 });
+            const list = metingSearchTracks(arr, lim);
+            if (list.length) return list;
+          } catch (e3) { /* 换下一个实例 */ }
+        }
       }
+      // 3) 备用二：gdstudio（信息更全但有时很慢/返回无跨域头的 503，快失败时重试一次）
+      try {
+        const arr = await retryOnce(() => gdSearch('netease', q, pg, lim), 350);
+        return arr.map((it) => ({
+          key: 'netease:' + (it.url_id || it.id),
+          source: 'netease', id: String(it.url_id || it.id), mid: String(it.url_id || it.id),
+          title: it.name || '未知歌曲',
+          artist: Array.isArray(it.artist) ? it.artist.join(' / ') : String(it.artist || '未知歌手'),
+          album: it.album || '',
+          cover: '',
+          quality: '', qtag: '',
+          tier: '', dur: parseDur(it.duration),
+        }));
+      } catch (e2) { /* 全部备用都失败：把主接口的错误抛出去给用户看 */ }
+      throw primaryErr;
     },
 
     async stream(track) {
@@ -178,7 +236,7 @@
   const tencent = {
     id: 'tencent', name: 'QQ 音乐', tone: 'tx',
     async search(q, page, limit) {
-      const d = await getJSON(`${VKEYS}/tencent?word=${enc(q)}&page=${page || 1}&num=${limit || 20}`);
+      const d = await retryOnce(() => getJSON(`${VKEYS}/tencent?word=${enc(q)}&page=${page || 1}&num=${limit || 20}`, { timeout: 6000 }));
       if (!d || d.code !== 200 || !Array.isArray(d.data)) throw new Error((d && d.message) || 'QQ 音乐搜索失败');
       return d.data.map((s) => {
         const mid = s.mid || String(s.id);

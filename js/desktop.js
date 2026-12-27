@@ -49,14 +49,22 @@
     checkUpdate() {
       return invoke('check_update').catch((e) => ({ error: String((e && e.message) || e || '检查更新失败') }));
     },
-    /* 应用内更新：流式下载安装包（进度走 update://progress 事件）；成功返回保存路径字符串，失败返回 { error } */
-    updateDownload(url) {
-      return invoke('update_download', { url }).catch((e) => ({ error: String((e && e.message) || e || '下载失败') }));
+    /* 应用内更新：流式下载安装包（进度走 update://progress 事件）；mode = 'mirror' 加速下载 / 'direct' 直链下载，sha256 用于下载后校验；成功返回保存路径字符串，失败返回 { error } */
+    updateDownload(url, sha256, mode) {
+      return invoke('update_download', {
+        url,
+        sha256: String(sha256 || ''),
+        mode: mode === 'direct' ? 'direct' : 'mirror',
+      }).catch((e) => ({ error: String((e && e.message) || e || '下载失败') }));
     },
     updateCancel() { return invoke('update_cancel').catch(() => {}); },
     /* 启动安装：成功返回提示文案（空串表示已启动安装器并即将退出）；失败返回 { error } */
     updateInstall(path) {
       return invoke('update_install', { path }).catch((e) => ({ error: String((e && e.message) || e || '无法启动安装') }));
+    },
+    /* iOS：把下载好的安装包交给系统「存储到文件」面板，自己选位置保存；成功返回 undefined，失败返回 { error } */
+    iosShareFile(path) {
+      return invoke('ios_share_file', { path: String(path || '') }).catch((e) => ({ error: String((e && e.message) || e || '无法打开系统存储面板') }));
     },
     /* 监听壳事件（桌面与手机壳共用）：走 Tauri 原生事件通道，回调只收 payload */
     on(event, cb) {
@@ -97,6 +105,8 @@
     api.shellHide = () => invoke('shell_hide_to_tray').catch(() => {});
     api.shellQuit = () => invoke('shell_quit').catch(() => {});
     api.shellSetPlaying = (playing) => { invoke('shell_set_playing', { playing: !!playing }).catch(() => {}); };
+    /* 桌面窗口标题（带版本号）；网页端 / 手机壳无窗口标题，不启用 */
+    api.shellSetTitle = (title) => { invoke('shell_set_title', { title: String(title || '') }).catch(() => {}); };
     /* 系统媒体控制（Windows SMTC）：歌名 / 歌手 / 专辑 / 封面 URL / 播放状态 / 时长与进度（秒） */
     api.shellSetMedia = (info) => { invoke('shell_set_media', { info: info || {} }).catch(() => {}); };
   }

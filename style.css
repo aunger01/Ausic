@@ -262,6 +262,18 @@ html[data-shell="mobile"] .detail-head.compact{
 .chip.on .dot{opacity:1}
 .dot-wy{color:var(--wy)}.dot-tx{color:var(--tx)}.dot-kw{color:var(--accent);font-weight:700}.dot-cus{color:var(--cus)}.dot-local{color:var(--local)}
 
+/* ---------- 搜索页：热门搜索关键词（空态显示，搜过后隐藏；纯文字链接样式） ---------- */
+.hot-q{display:flex;flex-direction:column;align-items:flex-start;gap:5px;margin-top:15px}
+.hot-q-label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ink-3);letter-spacing:.02em}
+.hot-q-label svg{width:13px;height:13px;color:var(--accent);opacity:.9}
+.hot-q-items{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 18px}
+.hot-q-item{
+  display:inline-flex;align-items:center;padding:2px 0;font-size:13.2px;font-weight:500;color:var(--accent-ink);
+  background:none;border:none;border-radius:0;transition:color .15s;
+}
+.hot-q-item:hover{color:var(--accent);text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.hot-q-item:active{color:var(--accent)}
+
 /* ---------- 列表 ---------- */
 .list{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
 .row{
@@ -663,6 +675,7 @@ code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:5px;
 .dir-create .dir-ic{display:grid;place-items:center;border-radius:7px;background:var(--accent-soft);width:24px;height:24px}
 .dir-create .dir-ic svg{width:14px;height:14px}
 .mod-theme{padding:10px 12px 12px;border-top:1px solid var(--line)}
+.mod-theme.solo,.mod-accent.solo{border-top:0}
 .mod-theme-h{display:flex;align-items:center;gap:10px;margin-bottom:9px}
 .theme-opts{display:flex;gap:6px}
 .theme-opt{
@@ -678,6 +691,8 @@ code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:5px;
   border:1px solid var(--line-2);border-radius:9px;font-size:12px;color:var(--ink-2);
 }
 .accent-opt i{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+.accent-dot{display:block;width:14px;height:14px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.dir-ic .accent-dot{margin:2px auto 0}
 .accent-opt.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:620}
 
 /* 收藏大卡片：高频入口，视觉权重高于歌单目录 */
@@ -872,6 +887,12 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
   .p-title{font-size:13px}
   .row-title{font-size:13.2px}
   .badge{display:none}
+  /* 热门搜索：标签一行、关键词一行排开，放不下就横向滑动 */
+  .hot-q{gap:4px;margin-top:12px}
+  .hot-q-label{font-size:11.5px;gap:4px;white-space:nowrap}
+  .hot-q-items{gap:4px 15px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;max-width:100%}
+  .hot-q-items::-webkit-scrollbar{display:none}
+  .hot-q-item{font-size:12.8px;white-space:nowrap;flex:none}
 }
 
 /* ---------- 暗色主题（data-theme="dark" 手动选，或 auto 跟随系统） ---------- */
@@ -1255,7 +1276,7 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .mod p.desc b{color:var(--ink);font-weight:620}
 .mod .dk-acts{padding:0 12px 12px}
 .mod .dk-limit{margin:0 12px}
-.mod .dk-dir{margin:0 12px}
+.mod .dk-dir{margin:0 12px 10px}
 .mod .dk-dir .dk-acts{padding:0}
 .dk-cache-list{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;padding-right:2px}
 .dk-cache-row{
@@ -1290,6 +1311,7 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .about-entry-main b{font-size:13px;font-weight:590}
 .about-entry-main span{font-size:11.5px;color:var(--ink-3)}
 .about-view{width:100%;max-width:600px;margin:0 auto;gap:14px}
+.set-view{width:100%;max-width:600px;margin:0 auto;gap:14px}
 .about-hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:18px 8px 4px}
 .about-logo{width:72px;height:72px;border-radius:20px;display:block;box-shadow:0 14px 28px -14px rgba(var(--a),.6)}
 .about-title{display:flex;align-items:baseline;gap:8px;margin-top:4px}
@@ -1334,7 +1356,7 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .about-gh svg{width:15px;height:15px;display:block}
 .about-foot span{font-size:11px;letter-spacing:.01em;white-space:nowrap}
 @media (max-width:980px){
-  .about-view{max-width:none;gap:12px}
+  .about-view,.set-view{max-width:none;gap:12px}
   .about-hero{padding:10px 6px 2px}
   .about-logo{width:64px;height:64px;border-radius:18px}
   .about-title b{font-size:20px}
@@ -1379,4 +1401,6 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .upd-note{font-size:11.5px;line-height:1.6;color:var(--ink-2);word-break:break-word}
 .upd-note.err{color:var(--err)}
 .upd-foot-sp{flex:1}
+.upd-chan-tip{margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.04);font-size:11.5px;line-height:1.65;color:var(--ink-2)}
+.upd-chan-tip b{color:var(--ink);font-weight:620}
 .modal-foot .btn.primary:disabled,.modal-foot .btn:disabled{opacity:.55;cursor:default}

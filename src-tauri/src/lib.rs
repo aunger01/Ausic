@@ -22,6 +22,13 @@ mod smtc;
 
 const REPO: &str = "aunger01/Ausic";
 const RELEASES_PAGE: &str = "https://github.com/aunger01/Ausic/releases";
+/// GitHub 安装包加速镜像（仅「加速下载」使用，按顺序尝试，前面的失败自动换下一个；
+/// 第一顺位是圣上自建的 testing.cc.cd，后面两个是公共镜像兜底；直链下载始终走 GitHub 原始地址）
+const UPDATE_MIRRORS: &[&str] = &[
+    "https://github.testing.cc.cd/",
+    "https://gh-proxy.org/",
+    "https://ghproxy.net/",
+];
 const DEFAULT_LIMIT: u64 = 2 * 1024 * 1024 * 1024; // 默认缓存上限 2 GB
 const MIN_LIMIT: u64 = 128 * 1024 * 1024;
 /// 缓存上限封顶 128 GB：上限是预算，不能任由大磁盘把缓存放到让用户吃一惊
@@ -101,6 +108,8 @@ struct UpdateInfo {
     asset_name: String,
     asset_url: String,
     asset_size: u64,
+    /// 安装包 SHA-256（取自 GitHub Release 资产的 digest 字段，形如 "sha256:..."；没有则为空）
+    asset_sha256: String,
 }
 
 /// 应用内更新：流式下载安装包与取消标记
@@ -133,10 +142,10 @@ pub struct MediaInfo {
 }
 
 /// 按当前平台从 Release 资产里挑安装包：Windows 优先 NSIS setup.exe，macOS 取 dmg，Linux 取 AppImage，手机取 apk / ipa
-fn pick_update_asset(v: &serde_json::Value) -> (String, String, u64) {
+fn pick_update_asset(v: &serde_json::Value) -> (String, String, u64, String) {
     let assets = match v.get("assets").and_then(|a| a.as_array()) {
         Some(a) => a,
-        None => return (String::new(), String::new(), 0),
+        None => return (String::new(), String::new(), 0, String::new()),
     };
     let pats: &[&str] = if cfg!(target_os = "windows") {
         &["setup.exe", ".msi"]
@@ -164,10 +173,15 @@ fn pick_update_asset(v: &serde_json::Value) -> (String, String, u64) {
                 continue;
             }
             let size = a.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
-            return (name.to_string(), url.to_string(), size);
+            let digest = a
+                .get("digest")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            return (name.to_string(), url.to_string(), size, digest);
         }
     }
-    (String::new(), String::new(), 0)
+    (String::new(), String::new(), 0, String::new())
 }
 
 /// 桌面壳：关闭窗口行为（每次询问 / 最小化到托盘 / 直接退出）与托盘状态
@@ -271,6 +285,17 @@ fn shell_set_playing(playing: bool) {
     taskbar::set_playing(playing);
     #[cfg(not(windows))]
     let _ = playing;
+}
+
+/// 前端更新桌面窗口标题（标题带版本号：空闲「Ausic Player vX.Y.Z」，播放时「歌名 - 歌手 · Ausic vX.Y.Z」）
+#[tauri::command]
+fn shell_set_title(app: AppHandle, title: String) {
+    #[cfg(desktop)]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.set_title(&title);
+    }
+    #[cfg(not(desktop))]
+    let _ = (app, title);
 }
 
 /// 前端把当前曲目信息推给系统媒体控制（仅 Windows SMTC 有效；其它平台空实现）
@@ -1121,6 +1146,7 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
             asset_name: String::new(),
             asset_url: String::new(),
             asset_size: 0,
+            asset_sha256: String::new(),
         });
     }
     if !status.is_success() {
@@ -1162,13 +1188,14 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
             asset_name: String::new(),
             asset_url: String::new(),
             asset_size: 0,
+            asset_sha256: String::new(),
         });
     }
     let mut has_update = ver_cmp(&latest, &current) > 0;
-    let (asset_name, asset_url, asset_size) = if has_update {
+    let (asset_name, asset_url, asset_size, asset_sha256) = if has_update {
         pick_update_asset(&v)
     } else {
-        (String::new(), String::new(), 0)
+        (String::new(), String::new(), 0, String::new())
     };
     // 最新 Release 里没有本平台的安装包：说明该平台这一版没有改动、直接沿用旧包（发版工作流会跳过无改动的平台），
     // 对本平台不算有更新；等下次真正出了本平台的包再提示。
@@ -1184,15 +1211,141 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
         asset_name,
         asset_url,
         asset_size,
+        asset_sha256,
     })
 }
 
 /* ---------------- 应用内更新：下载安装包 / 启动安装 ---------------- */
 
+/// 安装包 SHA-256（小写十六进制），用于校验下载结果（含第三方加速镜像）
+fn file_sha256(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| format!("无法读取安装包：{}", e))?;
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("读取安装包失败：{}", e))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for b in h.finalize() {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    Ok(out)
+}
+
+/// 从单个地址把安装包流式写入临时文件（只写内容 / 发进度，不重命名）；失败时删掉临时文件
+async fn stream_asset(
+    app: &AppHandle,
+    ustate: &UpdateState,
+    url: &str,
+    tmp: &Path,
+) -> Result<u64, String> {
+    let resp = ustate
+        .http
+        .get(url)
+        .header("User-Agent", "Ausic-Desktop")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                "连接下载服务器超时".to_string()
+            } else {
+                format!("连接下载服务器失败：{}", e)
+            }
+        })?;
+    if !resp.status().is_success() {
+        return Err(format!("下载失败：HTTP {}", resp.status().as_u16()));
+    }
+    if let Some(ct) = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+    {
+        if ct.trim().to_ascii_lowercase().starts_with("text/html") {
+            return Err("下载地址返回了网页而不是安装包".to_string());
+        }
+    }
+    let total = resp.content_length().unwrap_or(0);
+    // 磁盘余量检查：留 200MB
+    if let Some(dir) = tmp.parent() {
+        if let Ok(free) = fs2::available_space(dir) {
+            if free < total.saturating_add(200 * 1024 * 1024) {
+                return Err("磁盘剩余空间不足，无法下载更新".into());
+            }
+        }
+    }
+    let mut f = fs::File::create(tmp).map_err(|e| format!("无法写入下载文件：{}", e))?;
+    let mut body = resp.bytes_stream();
+    let mut done: u64 = 0;
+    let mut last_emit: u64 = 0;
+    loop {
+        if ustate.cancel.load(Ordering::SeqCst) {
+            drop(f);
+            let _ = fs::remove_file(tmp);
+            return Err("已取消下载".into());
+        }
+        match body.next().await {
+            None => break,
+            Some(Err(e)) => {
+                drop(f);
+                let _ = fs::remove_file(tmp);
+                return Err(format!("下载中断：{}", e));
+            }
+            Some(Ok(chunk)) => {
+                if let Err(e) = f.write_all(&chunk) {
+                    drop(f);
+                    let _ = fs::remove_file(tmp);
+                    return Err(format!("写入失败：{}", e));
+                }
+                done += chunk.len() as u64;
+                if done - last_emit >= 256 * 1024 || (total > 0 && done >= total) {
+                    last_emit = done;
+                    let _ = app.emit(
+                        "update://progress",
+                        serde_json::json!({ "downloaded": done, "total": total }),
+                    );
+                }
+            }
+        }
+    }
+    drop(f);
+    if total > 0 && done < total {
+        let _ = fs::remove_file(tmp);
+        return Err("下载不完整".into());
+    }
+    Ok(done)
+}
+
+/// 更新安装包的保存目录：桌面 / Android 在 App 缓存目录；iOS 放在沙盒 Documents/updates，
+/// 配合 Info.plist 的 UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace，下载完能在系统「文件」App 里看到（和浏览器下载一样）
+fn updates_dir(app: &AppHandle) -> PathBuf {
+    #[cfg(target_os = "ios")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                return PathBuf::from(home).join("Documents").join("updates");
+            }
+        }
+    }
+    app.path()
+        .app_cache_dir()
+        .map(|d| d.join("updates"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("ausic-updates"))
+}
+
 async fn download_update(
     app: &AppHandle,
     ustate: &UpdateState,
     url: &str,
+    sha256: &str,
+    mode: &str,
 ) -> Result<String, String> {
     if !url.starts_with("https://github.com/") {
         return Err("下载地址不合法".into());
@@ -1211,11 +1364,7 @@ async fn download_update(
     if name.is_empty() || name.starts_with('.') {
         return Err("无法识别安装包文件名".into());
     }
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map(|d| d.join("updates"))
-        .unwrap_or_else(|_| std::env::temp_dir().join("ausic-updates"));
+    let dir = updates_dir(app);
     fs::create_dir_all(&dir).map_err(|e| format!("无法创建下载目录：{}", e))?;
     // 清掉旧版本安装包，避免多个大文件堆积
     if let Ok(rd) = fs::read_dir(&dir) {
@@ -1226,67 +1375,72 @@ async fn download_update(
             }
         }
     }
+    let direct = mode == "direct";
+    // 直链：只走 GitHub 原始地址；加速：按顺序尝试各加速镜像（某个挂了自动换下一个）
+    let candidates: Vec<String> = if direct {
+        vec![url.to_string()]
+    } else {
+        UPDATE_MIRRORS.iter().map(|m| format!("{}{}", m, url)).collect()
+    };
     let dest = dir.join(&name);
-    let resp = ustate
-        .http
-        .get(url)
-        .header("User-Agent", "Ausic-Desktop")
-        .send()
-        .await
-        .map_err(|e| format!("连接下载服务器失败：{}", e))?;
-    if !resp.status().is_success() {
-        return Err(format!("下载失败：HTTP {}", resp.status().as_u16()));
-    }
-    let total = resp.content_length().unwrap_or(0);
-    // 磁盘余量检查：留 200MB
-    if let Ok(free) = fs2::available_space(&dir) {
-        if free < total.saturating_add(200 * 1024 * 1024) {
-            return Err("磁盘剩余空间不足，无法下载更新".into());
-        }
-    }
     let tmp = dir.join(format!("{}.part", name));
-    let mut f = fs::File::create(&tmp).map_err(|e| format!("无法写入下载文件：{}", e))?;
-    let mut body = resp.bytes_stream();
     let mut done: u64 = 0;
-    let mut last_emit: u64 = 0;
-    loop {
+    let mut ok = false;
+    let mut last_err = String::new();
+    for cand in &candidates {
         if ustate.cancel.load(Ordering::SeqCst) {
-            drop(f);
             let _ = fs::remove_file(&tmp);
             return Err("已取消下载".into());
         }
-        match body.next().await {
-            None => break,
-            Some(Err(e)) => {
-                drop(f);
-                let _ = fs::remove_file(&tmp);
-                return Err(format!("下载中断：{}", e));
+        // 每次换线路前把进度归零，避免界面停在上一线路的旧进度
+        let _ = app.emit(
+            "update://progress",
+            serde_json::json!({ "downloaded": 0, "total": 0 }),
+        );
+        match stream_asset(app, ustate, cand, &tmp).await {
+            Ok(n) => {
+                done = n;
+                ok = true;
+                break;
             }
-            Some(Ok(chunk)) => {
-                if let Err(e) = f.write_all(&chunk) {
-                    drop(f);
-                    let _ = fs::remove_file(&tmp);
-                    return Err(format!("写入失败：{}", e));
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                if e == "已取消下载" {
+                    return Err(e);
                 }
-                done += chunk.len() as u64;
-                if done - last_emit >= 256 * 1024 || (total > 0 && done >= total) {
-                    last_emit = done;
-                    let _ = app.emit(
-                        "update://progress",
-                        serde_json::json!({ "downloaded": done, "total": total }),
-                    );
-                }
+                last_err = e;
             }
         }
     }
-    drop(f);
+    if !ok {
+        return Err(if direct {
+            format!("{}（直链下载失败，可改用「加速下载」）", last_err)
+        } else {
+            format!("{}（加速通道均不可用，可改用「直链下载」）", last_err)
+        });
+    }
+    // 校验安装包 SHA-256（下载可能经过第三方加速镜像，校验值来自 GitHub API）
+    let want = sha256
+        .trim()
+        .strip_prefix("sha256:")
+        .unwrap_or(sha256.trim())
+        .to_ascii_lowercase();
+    if want.len() == 64 && want.bytes().all(|b| b.is_ascii_hexdigit()) {
+        match file_sha256(&tmp) {
+            Ok(got) if got == want => {}
+            Ok(_) => {
+                let _ = fs::remove_file(&tmp);
+                return Err("安装包校验失败（SHA-256 不一致），已丢弃；请换另一个下载通道重试".into());
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e);
+            }
+        }
+    }
     if ustate.cancel.load(Ordering::SeqCst) {
         let _ = fs::remove_file(&tmp);
         return Err("已取消下载".into());
-    }
-    if total > 0 && done < total {
-        let _ = fs::remove_file(&tmp);
-        return Err("下载不完整，请重试".into());
     }
     if let Err(e) = fs::rename(&tmp, &dest) {
         let _ = fs::remove_file(&tmp);
@@ -1294,7 +1448,7 @@ async fn download_update(
     }
     let _ = app.emit(
         "update://progress",
-        serde_json::json!({ "downloaded": done, "total": if total > 0 { total } else { done }, "done": true }),
+        serde_json::json!({ "downloaded": done, "total": if done > 0 { done } else { 1 }, "done": true }),
     );
     Ok(dest.to_string_lossy().to_string())
 }
@@ -1304,12 +1458,15 @@ async fn update_download(
     app: AppHandle,
     ustate: State<'_, UpdateState>,
     url: String,
+    sha256: Option<String>,
+    mode: Option<String>,
 ) -> Result<String, String> {
     if ustate.downloading.swap(true, Ordering::SeqCst) {
         return Err("已有更新正在下载".into());
     }
     ustate.cancel.store(false, Ordering::SeqCst);
-    let r = download_update(&app, &ustate, &url).await;
+    let mode = if mode.as_deref() == Some("direct") { "direct" } else { "mirror" };
+    let r = download_update(&app, &ustate, &url, sha256.as_deref().unwrap_or(""), mode).await;
     ustate.downloading.store(false, Ordering::SeqCst);
     r
 }
@@ -1383,7 +1540,65 @@ fn update_install(app: AppHandle, path: String) -> Result<String, String> {
     #[cfg(target_os = "ios")]
     {
         let _ = app;
-        return Ok(format!("安装包已保存到：{}", path));
+        let _ = path;
+        return Ok("IPA 已保存到 App 沙盒的 Documents/updates（文件 App → 我的 iPhone → Ausic）。若看不到（自签 / LiveContainer 等沙盒环境），点「存储到文件」自己选一个位置保存，再用 AltStore / SideStore / Sideloadly 等自签工具安装".into());
+    }
+}
+
+/// iOS：把已下载的安装包交给系统「存储到文件」面板，由用户自己选保存位置（iCloud Drive / 我的 iPhone 下任意目录）。
+/// 用于自签、LiveContainer 等沙盒环境里 App 自己的 Documents 在「文件」App 中看不到的情况；
+/// 用移动方式导出（asCopy=false）：用户点「存储」后文件直接移走，App 沙盒里不留副本，不会日积月累占空间；
+/// 用户取消面板时文件仍留在沙盒里，可再次点「存储到文件」重试。
+#[tauri::command]
+fn ios_share_file(app: AppHandle, path: String) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::rc::Retained;
+        use objc2::MainThreadMarker;
+        use objc2_foundation::{NSArray, NSString, NSURL};
+        use objc2_ui_kit::{UIApplication, UIDocumentPickerViewController, UIViewController};
+        if !std::path::Path::new(&path).is_file() {
+            return Err("安装包已导出或已不存在，如需再次导出请重新下载".into());
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        app.run_on_main_thread(move || {
+            let r = (|| -> Result<(), String> {
+                let mtm = MainThreadMarker::new().ok_or_else(|| "当前不在主线程".to_string())?;
+                let ns_path = NSString::from_str(&path);
+                let url = NSURL::fileURLWithPath(&ns_path);
+                let urls = NSArray::from_retained_slice(&[url]);
+                // 移动而非复制：导出成功后 App 沙盒里不再保留这份 IPA
+                let picker = UIDocumentPickerViewController::initForExportingURLs_asCopy(
+                    mtm.alloc(),
+                    &urls,
+                    false,
+                );
+                let app = UIApplication::sharedApplication(mtm);
+                #[allow(deprecated)] // windows() 在新 SDK 里标记弃用，但找当前 key window 仍然可靠且不依赖多场景 API
+                let wins = app.windows();
+                let mut top: Retained<UIViewController> = wins
+                    .iter()
+                    .find(|w| w.isKeyWindow())
+                    .and_then(|w| w.rootViewController())
+                    .or_else(|| wins.iter().next().and_then(|w| w.rootViewController()))
+                    .ok_or_else(|| "找不到当前窗口，无法打开系统存储面板".to_string())?;
+                // 取当前最上层的页面再弹面板，避免被已有的弹层挡住
+                while let Some(next) = top.presentedViewController() {
+                    top = next;
+                }
+                top.presentViewController_animated_completion(&picker, true, None);
+                Ok(())
+            })();
+            let _ = tx.send(r);
+        })
+        .map_err(|e| format!("无法打开系统存储面板：{}", e))?;
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "打开系统存储面板超时".to_string())?
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, path);
+        Err("仅 iOS 端支持「存储到文件」".into())
     }
 }
 
@@ -1460,6 +1675,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // 桌面窗口标题先带上版本号（前端加载后会按播放状态再刷新一次）
+            #[cfg(desktop)]
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_title(&format!("Ausic Player v{}", app.package_info().version));
+            }
             let default_dir = app
                 .path()
                 .app_cache_dir()
@@ -1496,6 +1716,7 @@ pub fn run() {
             });
             let update_http = reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(15))
+                .read_timeout(Duration::from_secs(30))
                 .timeout(Duration::from_secs(1800))
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new());
@@ -1564,12 +1785,14 @@ pub fn run() {
             update_download,
             update_cancel,
             update_install,
+            ios_share_file,
             app_version,
             shell_state,
             shell_set_close_action,
             shell_hide_to_tray,
             shell_quit,
             shell_set_playing,
+            shell_set_title,
             shell_set_media
         ])
         .run(tauri::generate_context!())

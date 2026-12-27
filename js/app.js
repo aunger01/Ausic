@@ -11,6 +11,17 @@
   const DK = window.AusicDesktop || null;               // 桌面壳桥（原生对话框 / 离线缓存 / 更新检测）
   const MU = window.AusicMobileUpdate || null;          // 手机壳精简桥（仅版本更新检测 / 打开下载页）
   const UPD = DK || MU;                                 // 统一更新检测入口（纯网页 / OS 内嵌均为 null）
+  // 窗口标题：桌面端标题后带版本号（如 Ausic Player v0.4.0），网页端 / OS 内嵌保持原样
+  const pageTitle = (t) => {
+    const ver = DK && DK.isDesktop && UPD && UPD.version ? ' v' + UPD.version : '';
+    return t ? `${t.title} - ${t.artist} · Ausic${ver}` : 'Ausic Player' + ver;
+  };
+  // 同时更新 document.title（网页 / OS 内嵌）与原生窗口标题（桌面壳 document.title 不会自动同步到窗口）
+  const applyTitle = (t) => {
+    const title = pageTitle(t);
+    document.title = title;
+    if (DK && DK.isDesktop && DK.shellSetTitle) DK.shellSetTitle(title);
+  };
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +56,7 @@
     bookmark: svg('<path d="M7.2 4.5h9.6a1.7 1.7 0 0 1 1.7 1.7v13.1L12 15.7l-6.5 3.6V6.2a1.7 1.7 0 0 1 1.7-1.7Z"/>', 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"'),
     more: svg('<circle cx="5" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.55" fill="currentColor" stroke="none"/>'),
     queue: svg('<path d="M4 6.5h16M4 12h16M4 17.5h7.4"/><circle cx="15.1" cy="17.4" r="2" fill="currentColor" stroke="none"/><path d="M17.1 17.4v-5.5l2.9-.8"/>'),
+    trending: svg('<path d="M3.5 16.8 9.2 11l3.6 3.6 7.4-7.4"/><path d="M15.2 7.2h5v5"/>'),
   };
   const MODE_ICONS = {
     list: svg('<path d="m17 2.8 3.3 3.3L17 9.4"/><path d="M3.7 11V9.6A3.6 3.6 0 0 1 7.3 6h13"/><path d="m7 21.2-3.3-3.3L7 14.6"/><path d="M20.3 13v1.4a3.6 3.6 0 0 1-3.6 3.6H4"/>'),
@@ -282,8 +294,9 @@
         ? '<div class="side-foot dk-slogan">Your Music, Your Way.</div>'
         : '<div class="side-foot">音频、歌词只存在这台设备的浏览器里<br>换设备不会同步，也不会被上传</div>');
 
+    const SET_SUB_VIEWS = ['about', 'appearance', 'accent', 'cache'];
     const isMine = (v) => v === 'mine' || v === 'favorites' || v === 'playlists' || v === 'import-playlist' || v.indexOf('playlist:') === 0
-      || v === 'sources' || v === 'radio-fav' || v === 'radio-import' || v === 'settings';
+      || v === 'sources' || v === 'radio-fav' || v === 'radio-import' || v === 'settings' || SET_SUB_VIEWS.indexOf(v) >= 0;
     const mnavs = [
       ['mine', '我的', I.heart],
       ['search', '搜索', I.search],
@@ -297,12 +310,13 @@
     document.body.classList.toggle('is-search', S.view === 'search');
     document.body.classList.toggle('is-mine-top', S.view === 'mine');
     const gear = $('#btn-settings');
-    if (gear) gear.classList.toggle('on', ['settings', 'sources', 'radio-import', 'about'].indexOf(S.view) >= 0);
+    if (gear) gear.classList.toggle('on', ['settings', 'sources', 'radio-import', 'about', 'appearance', 'accent', 'cache'].indexOf(S.view) >= 0);
   }
 
   const BACK_TITLE = {
     favorites: '我的收藏', playlists: '我的歌单', 'import-playlist': '导入歌单', sources: '自定义音源',
     'radio-fav': '我的电台', 'radio-import': '导入电台', settings: '设置', about: '关于',
+    appearance: '外观模式', accent: '主题颜色', cache: '离线缓存',
   };
   function detailHeadHTML(title, opts) {
     opts = opts || {};
@@ -341,7 +355,7 @@
     if (v === 'radio-import') {
       return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="radio" data-tab="custom"', backLabel: '自定义电台' });
     }
-    if (v === 'about') return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="settings"', backLabel: '设置' });
+    if (v === 'about' || v === 'appearance' || v === 'accent' || v === 'cache') return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="settings"', backLabel: '设置' });
     return BACK_TITLE[v] ? detailHeadHTML(BACK_TITLE[v], {}) : '';
   }
 
@@ -390,7 +404,7 @@
     $('#npv-mode').innerHTML = MODE_ICONS[mode];
     $('#npv-mode').title = $('#p-mode').title;
 
-    document.title = t ? `${t.title} - ${t.artist} · Ausic` : 'Ausic Player';
+    applyTitle(t);
 
     renderQueue();
   }
@@ -538,6 +552,15 @@
     syncSelUI();
   }
 
+  /* 搜索页空态下的预设关键词：用户不知道搜什么时点一下就直接搜；输入过关键词后隐藏，清空搜索后重新出现 */
+  const HOT_SEARCHES = ['流行歌曲', '古风歌曲', '陈奕迅', '林俊杰'];
+  function hotSearchHTML() {
+    return `<div class="hot-q" aria-label="热门搜索">
+      <div class="hot-q-label">${I.trending}<span>热门搜索</span></div>
+      <div class="hot-q-items">${HOT_SEARCHES.map((k) => `<button type="button" class="hot-q-item" data-act="hot-search" data-q="${escAttr(k)}">${esc(k)}</button>`).join('')}</div>
+    </div>`;
+  }
+
   function viewSearch() {
     const st = S.search;
     const enabledNames = enabledSourceNames();
@@ -563,6 +586,7 @@
         <div><h2>搜索</h2><p class="vsub">${sub}</p></div>
         ${chipsHTML()}
       </div>
+      ${st.q ? '' : hotSearchHTML()}
       ${body}
     </section>`;
   }
@@ -650,26 +674,88 @@
     </div></section>`;
   }
 
+  /* 设置子页面（三级页）：外观模式 / 主题颜色 / 离线缓存单独成页，设置首页只留入口行，避免误触 */
+  function accentInfo(id) { return ACCENTS.find((x) => x[0] === id) || ACCENTS[0]; }
+  function dkCacheSummary() {
+    const st = S.dkCache;
+    if (!st) return '读取中…';
+    if (st.enabled) return `已开启 · ${st.count} 首 · ${fmtBytes(st.bytes)}`;
+    return st.count ? `已关闭 · 已有 ${st.count} 首（${fmtBytes(st.bytes)}）` : '已关闭（默认）';
+  }
+  function setEntryHTML(o) {
+    return `<button type="button" class="about-entry" data-view="${escAttr(o.view)}"><span class="about-entry-ic">${o.icon}</span><span class="about-entry-main"><b>${esc(o.title)}</b><span>${esc(o.sub)}</span></span><span class="dir-arrow">›</span></button>`;
+  }
+  function themeOptsHTML() {
+    return `<div class="theme-opts">${THEMES.map((id) =>
+      `<button type="button" class="theme-opt ${S.themeChoice === id ? 'on' : ''}" data-act="set-theme" data-theme-opt="${id}">${THEME_LABEL[id]}</button>`).join('')}</div>`;
+  }
+  function accentOptsHTML() {
+    return `<div class="accent-opts">${ACCENTS.map(([id, label, color]) =>
+      `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>`;
+  }
+  function viewAppearance() {
+    const cur = S.themeChoice || 'auto';
+    const desc = '「自动」跟随系统深浅色，在 Aunger OS 里跟随 OS 主题；也可以固定为浅色或深色。选择后立即生效，并保存在这台设备上。';
+    if (isWide()) return `<section class="view set-view">
+      <div class="vhead"><div><h2>外观模式</h2><p class="vsub">自动 / 浅色 / 深色，选择后立即生效</p></div></div>
+      <div class="sources"><div class="card">
+        <div class="card-h"><h3>外观模式</h3><span class="tag">${THEME_LABEL[cur] || '自动'}</span></div>
+        <p class="desc">${desc}</p>
+        ${themeOptsHTML()}
+      </div></div>
+    </section>`;
+    return `<section class="view set-view">
+      <div class="mine-mods"><div class="mod">
+        <div class="mod-h"><b>外观模式</b></div>
+        <p class="desc">${desc}</p>
+        <div class="mod-theme solo">${themeOptsHTML()}</div>
+      </div></div>
+    </section>`;
+  }
+  function viewAccent() {
+    const ac = accentInfo(S.accent);
+    const desc = '默认橙色，与深浅模式自由组合；选中的颜色会用于按钮、高亮、进度条等强调色，立即生效并保存在这台设备上。';
+    if (isWide()) return `<section class="view set-view">
+      <div class="vhead"><div><h2>主题颜色</h2><p class="vsub">与深浅模式自由组合，选择后立即生效</p></div></div>
+      <div class="sources"><div class="card">
+        <div class="card-h"><h3>主题颜色</h3><span class="tag">${esc(ac[1])}</span></div>
+        <p class="desc">${desc}</p>
+        ${accentOptsHTML()}
+      </div></div>
+    </section>`;
+    return `<section class="view set-view">
+      <div class="mine-mods"><div class="mod">
+        <div class="mod-h"><b>主题颜色</b></div>
+        <p class="desc">${desc}</p>
+        <div class="mod-accent solo">${accentOptsHTML()}</div>
+      </div></div>
+    </section>`;
+  }
+  function viewCache() {
+    if (!DK) return `<section class="view set-view"><div class="mine-mods"><div class="mod"><p class="desc">离线缓存仅在客户端可用。</p></div></div></section>`;
+    const card = `<div class="${isWide() ? 'card' : 'mod'}" id="dk-cache-card">${dkCacheCardHTML()}</div>`;
+    if (isWide()) return `<section class="view set-view">
+      <div class="vhead"><div><h2>离线缓存</h2><p class="vsub">播放过的在线歌曲在本机留一份，断网也能听</p></div></div>
+      <div class="sources">${card}</div>
+    </section>`;
+    return `<section class="view set-view"><div class="mine-mods">${card}</div></section>`;
+  }
+
   function viewSettings() {
+    const ac = accentInfo(S.accent);
+    const th = S.themeChoice || 'auto';
+    const rows = [
+      dirRowHTML({ icon: I.sliders, title: '自定义音源', sub: 'Meting · 洛雪脚本 · 直链', view: 'sources' }),
+      dirRowHTML({ icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动') + '，可自动跟随系统', view: 'appearance' }),
+      dirRowHTML({ icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1] + '，与深浅模式自由组合', view: 'accent' }),
+      DK ? dirRowHTML({ icon: I.download, title: '离线缓存', sub: dkCacheSummary(), view: 'cache' }) : '',
+    ].filter(Boolean).join('');
     return `<section class="view mine-view single"><div class="mine-mods">
       <div class="mod">
         <div class="mod-h"><b>设置</b></div>
-        ${dirRowHTML({ icon: I.sliders, title: '自定义音源', sub: 'Meting · 洛雪脚本 · 直链', view: 'sources' })}
-        <div class="mod-theme">
-          <div class="mod-theme-h"><span class="dir-ic">${THEME_ICONS[S.themeChoice] || THEME_ICONS.auto}</span>
-            <span class="dir-main"><b>外观模式</b><span>默认自动，跟随系统 / OS 主题</span></span></div>
-          <div class="theme-opts">${THEMES.map((id) =>
-            `<button type="button" class="theme-opt ${S.themeChoice === id ? 'on' : ''}" data-act="set-theme" data-theme-opt="${id}">${THEME_LABEL[id]}</button>`).join('')}</div>
-        </div>
-        <div class="mod-accent">
-          <div class="mod-theme-h"><span class="dir-ic">${I.sliders}</span>
-            <span class="dir-main"><b>主题色</b><span>默认橙色，与深浅模式自由组合</span></span></div>
-          <div class="accent-opts">${ACCENTS.map(([id, label, color]) =>
-            `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
-        </div>
+        ${rows}
       </div>
       ${shellAvailable() ? `<div class="mod" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
-      ${DK ? `<div class="mod" id="dk-cache-card">${dkCacheCardHTML()}</div>` : ''}
       ${MU ? `<div class="mod" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
       <div class="mod">
         <button type="button" class="dir-row" data-view="about"><span class="dir-ic">${I.info}</span><span class="dir-main"><b>关于 Ausic</b><span>版本、开源与反馈</span></span><span class="dir-arrow">›</span></button>
@@ -680,6 +766,8 @@
   /* 桌面设置页：与「自定义音源 / 自定义电台」同一套 vhead + sources > card 版式；
      手机端仍走 viewSettings()，两版互不干扰 */
   function viewSettingsDesk() {
+    const ac = accentInfo(S.accent);
+    const th = S.themeChoice || 'auto';
     return `<section class="view">
       <div class="vhead"><div><h2>设置</h2><p class="vsub">外观主题与自定义音源</p></div></div>
       <div class="sources">
@@ -690,21 +778,11 @@
             <button type="button" class="src-row as-btn" data-view="sources">${I.sliders}<span class="s-grow"><span class="s-name">自定义音源</span></span><span class="s-meta">Meting · 洛雪脚本 · 直链</span><span class="dir-arrow">›</span></button>
           </div>
         </div>
-        <div class="card">
-          <div class="card-h"><h3>外观模式</h3><span class="tag">跟随系统</span></div>
-          <p class="desc">默认自动，跟随系统 / OS 主题。</p>
-          <div class="theme-opts">${THEMES.map((id) =>
-            `<button type="button" class="theme-opt ${S.themeChoice === id ? 'on' : ''}" data-act="set-theme" data-theme-opt="${id}">${THEME_LABEL[id]}</button>`).join('')}</div>
-        </div>
-        <div class="card">
-          <div class="card-h"><h3>主题色</h3><span class="tag">自由组合</span></div>
-          <p class="desc">默认橙色，与深浅模式自由组合。</p>
-          <div class="accent-opts">${ACCENTS.map(([id, label, color]) =>
-            `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
-        </div>
+        ${setEntryHTML({ view: 'appearance', icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动') + '，可自动跟随系统 / OS 主题' })}
+        ${setEntryHTML({ view: 'accent', icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1] + '，与深浅模式自由组合' })}
         ${shellAvailable() ? `<div class="card" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
-        ${DK ? `<div class="card" id="dk-cache-card">${dkCacheCardHTML()}</div>
-        <div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : MU ? `<div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
+        ${DK ? setEntryHTML({ view: 'cache', icon: I.download, title: '离线缓存', sub: dkCacheSummary() }) : ''}
+        ${DK || MU ? `<div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
         <button type="button" class="about-entry" data-view="about"><span class="about-entry-ic">${I.info}</span><span class="about-entry-main"><b>关于 Ausic</b><span>版本、开源与反馈</span></span><span class="dir-arrow">›</span></button>
       </div>
     </section>`;
@@ -1246,7 +1324,7 @@
     const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>';
     if (v === 'import-playlist') return `<div class="desk-back"><button type="button" data-view="playlists">${arrow}<span>返回歌单</span></button></div>`;
     if (v === 'radio-import') return `<div class="desk-back"><button type="button" data-view="radio" data-tab="custom">${arrow}<span>返回自定义电台</span></button></div>`;
-    if (v !== 'sources' && v !== 'about') return '';
+    if (v !== 'sources' && v !== 'about' && v !== 'appearance' && v !== 'accent' && v !== 'cache') return '';
     return `<div class="desk-back"><button type="button" data-view="settings">${arrow}<span>返回设置</span></button></div>`;
   }
 
@@ -1266,10 +1344,13 @@
     else if (v.indexOf('playlist:') === 0) html = viewPlaylist(v.slice(9));
     else if (v === 'sources') html = viewSources();
     else if (v === 'about') html = viewAbout();
+    else if (v === 'appearance') html = viewAppearance();
+    else if (v === 'accent') html = viewAccent();
+    else if (v === 'cache') html = viewCache();
     else html = viewSearch();
-    main.classList.toggle('desk-sub', isWide() && (v === 'sources' || v === 'radio-import' || v === 'import-playlist' || v === 'about'));
+    main.classList.toggle('desk-sub', isWide() && (v === 'sources' || v === 'radio-import' || v === 'import-playlist' || v === 'about' || v === 'appearance' || v === 'accent' || v === 'cache'));
     main.innerHTML = deskBackHTML(v) + mineHeaderHTML() + html;
-    if (DK && v === 'settings') refreshDkSettings();
+    if (DK && (v === 'settings' || v === 'cache')) refreshDkSettings();
     syncRows();
   }
 
@@ -2159,7 +2240,7 @@
     let acts = `<button type="button" class="btn ghost" data-act="check-update"${u.state === 'checking' ? ' disabled' : ''}>${I.search}<span>${u.state === 'checking' ? '正在检查…' : '检查更新'}</span></button>`;
     if (u.state === 'new') {
       tag = '有新版本 v' + esc(u.latest || '');
-      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。点「检查更新」或「下载更新」可在应用内直接下载并安装，本地歌单、收藏${DK ? '与缓存' : ''}都会保留。`;
+      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。点「下载更新」可在应用内选择加速 / 直链下载并直接安装，本地歌单、收藏${DK ? '与缓存' : ''}都会保留。`;
       acts += `<button type="button" class="btn primary" data-act="open-update">${I.download}<span>下载更新</span></button>`;
     } else if (u.state === 'latest') {
       tag = '已是最新';
@@ -2250,7 +2331,7 @@
           <div class="upd-note err">${esc(d.error)}</div></div>`;
       }
       return `<div class="upd-prog done"><div class="upd-bar"><i style="width:100%"></i></div>
-        <div class="upd-prog-row"><span>下载完成（${fmtMB(done)}），可以安装</span><b>100%</b></div>
+        <div class="upd-prog-row"><span>下载完成（${fmtMB(done)}），${isIOSUA() ? '可存储到文件' : '可以安装'}</span><b>100%</b></div>
         ${d.note ? `<div class="upd-note">${esc(d.note)}</div>` : ''}</div>`;
     }
     if (d.state === 'installing') {
@@ -2260,13 +2341,14 @@
     if (d.state === 'downloading') {
       const left = total > 0 ? ` / ${fmtMB(total)}` : '';
       return `<div class="upd-prog"><div class="upd-bar"><i id="upd-fill" style="width:${total > 0 ? pct : 8}%"></i></div>
-        <div class="upd-prog-row"><span id="upd-prog-text">正在下载 ${fmtMB(done)}${left}</span><b id="upd-prog-pct">${total > 0 ? pct + '%' : ''}</b></div></div>`;
+        <div class="upd-prog-row"><span id="upd-prog-text">正在${updModeLabel(d)} ${fmtMB(done)}${left}</span><b id="upd-prog-pct">${total > 0 ? pct + '%' : ''}</b></div></div>`;
     }
     if (d.error) {
       return `<div class="upd-prog err"><div class="upd-prog-row"><span>${esc(d.error)}</span><b></b></div></div>`;
     }
     return '';
   }
+  function isIOSUA() { return /iPhone|iPad|iPod/i.test(navigator.userAgent || ''); }
   function updFootHTML() {
     const d = updDl || {};
     const url = (S.dkUpdate && S.dkUpdate.url) || '';
@@ -2275,23 +2357,38 @@
       return `<button type="button" class="btn ghost" data-act="update-cancel">取消下载</button>${link}<span class="upd-foot-sp"></span>`;
     }
     if (d.state === 'done') {
+      if (isIOSUA()) {
+        return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn ghost" data-act="update-install">${I.info}<span>安装说明</span></button><button type="button" class="btn primary" data-act="update-share">${I.download}<span>存储到文件</span></button>`;
+      }
       return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn primary" data-act="update-install">${I.download}<span>立即安装</span></button>`;
     }
     if (d.state === 'installing') {
       return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn primary" disabled>正在安装…</button>`;
     }
-    return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn primary" data-act="update-start"${S.dkUpdate && S.dkUpdate.assetUrl ? '' : ' disabled'}>${I.download}<span>${d.error ? '重新下载' : '下载更新'}</span></button>`;
+    const dis = S.dkUpdate && S.dkUpdate.assetUrl ? '' : ' disabled';
+    return `${link}<span class="upd-foot-sp"></span><button type="button" class="btn ghost" data-act="update-start" data-mode="direct"${dis} title="直接从 GitHub 官方下载，适合海外网络或加速站不可用时">${I.external}<span>直链下载</span></button><button type="button" class="btn primary" data-act="update-start" data-mode="mirror"${dis} title="通过 GitHub 加速镜像下载，国内网络更快">${I.download}<span>${d.error ? '重试加速下载' : '加速下载'}</span></button>`;
+  }
+  function updModeLabel(d) {
+    return d && d.mode === 'direct' ? '直链下载' : '加速下载';
   }
   function updModalHTML() {
     const u = S.dkUpdate || {};
     const cur = UPD && UPD.version ? 'v' + UPD.version : '';
     const meta = [cur ? `当前 ${cur}` : '', u.assetName || '', u.assetSize ? fmtMB(u.assetSize) : ''].filter(Boolean).join(' · ');
+    const idle = !updDl || updDl.state === 'idle';
+    const iosTip = isIOSUA()
+      ? 'iOS 端下载的 IPA 先存到 App 沙盒的 Documents/updates；自签 / LiveContainer 等环境下「文件」App 里看不到也没关系，下载完点「存储到文件」，自己选 iCloud Drive 或「我的 iPhone」里的目录保存（导出后 App 内不留副本），再用 AltStore / SideStore / Sideloadly 等自签工具安装。 '
+      : '';
+    const tip = idle
+      ? `<div class="upd-chan-tip">${iosTip}<b>加速下载</b>：经 GitHub 加速镜像，国内网络更快（镜像挂了会自动换下一个）；<b>直链下载</b>：直接从 GitHub 官方下载，适合海外网络或镜像不可用时。下载完成后会自动校验 SHA-256。</div>`
+      : '';
     return `<div class="upd-head">
         <div class="upd-title"><span class="upd-badge">新版本</span><b>v${esc(u.latest || '')}</b></div>
         <div class="upd-meta">${esc(meta)}</div>
       </div>
       <div class="upd-notes">${renderNotesHTML(u.notes || '')}</div>
-      <div id="upd-prog-wrap">${updProgressHTML()}</div>`;
+      <div id="upd-prog-wrap">${updProgressHTML()}</div>
+      ${tip}`;
   }
   function renderUpdateModal() {
     if (!$('#modal').classList.contains('show')) return;
@@ -2306,7 +2403,7 @@
     const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(done / total * 100))) : 0;
     const fill = $('#upd-fill'), txt = $('#upd-prog-text'), pc = $('#upd-prog-pct');
     if (fill) fill.style.width = total > 0 ? pct + '%' : '8%';
-    if (txt) txt.textContent = '正在下载 ' + fmtMB(done) + (total > 0 ? ' / ' + fmtMB(total) : '');
+    if (txt) txt.textContent = '正在' + updModeLabel(updDl) + ' ' + fmtMB(done) + (total > 0 ? ' / ' + fmtMB(total) : '');
     if (pc) pc.textContent = total > 0 ? pct + '%' : '';
   }
   function openUpdateModal() {
@@ -2321,14 +2418,15 @@
       try { UPD.updateCancel(); } catch (e) {}
     }
   }
-  async function updStartDownload() {
+  async function updStartDownload(mode) {
     const u = S.dkUpdate || {};
     if (!UPD || !u.assetUrl || !updDl) return;
     if (updDl.state === 'downloading' || updDl.state === 'installing') return;
-    updDl = { state: 'downloading', dest: '', done: 0, total: Number(u.assetSize) || 0, error: '' };
+    const m = mode === 'direct' ? 'direct' : 'mirror';
+    updDl = { state: 'downloading', dest: '', done: 0, total: Number(u.assetSize) || 0, error: '', mode: m };
     renderUpdateModal();
     let r;
-    try { r = await UPD.updateDownload(u.assetUrl); }
+    try { r = await UPD.updateDownload(u.assetUrl, u.assetSha256 || '', m); }
     catch (e) { r = { error: String((e && e.message) || e || '下载失败') }; }
     if (!updDl || updDl.state === 'cancelled') return;   // 弹窗已关闭 / 用户取消
     if (typeof r === 'string' && r) {
@@ -2364,6 +2462,22 @@
     }
     // Windows：安装器已启动，后端随即退出应用
   }
+  /* iOS：打开系统「存储到文件」面板，让用户自己选位置导出 IPA（自签 / LiveContainer 沙盒看不到 App 文档目录时用） */
+  async function updShareNow() {
+    if (!UPD || !updDl || updDl.state !== 'done' || !updDl.dest || !UPD.iosShareFile) return;
+    let r;
+    try { r = await UPD.iosShareFile(updDl.dest); }
+    catch (e) { r = { error: String((e && e.message) || e || '无法打开系统存储面板') }; }
+    if (r && r.error) {
+      updDl.error = r.error;
+      renderUpdateModal();
+      toast(r.error, 4500);
+      return;
+    }
+    updDl.error = '';
+    updDl.note = '已打开系统「存储到文件」面板：选好位置（如 iCloud Drive 或「我的 iPhone」里的目录）后点右上角「存储」，文件会从 App 里移走、不留副本；取消则留在 App 里可再点一次。';
+    renderUpdateModal();
+  }
   if (UPD && UPD.on) {
     UPD.on('update://progress', (p) => {
       if (!updDl || updDl.state !== 'downloading' || !p) return;
@@ -2385,6 +2499,7 @@
         S.dkUpdate = {
           state: 'new', latest: r.latest || '', url: r.url || '', notes: r.notes || '',
           assetName: r.assetName || '', assetUrl: r.assetUrl || '', assetSize: Number(r.assetSize) || 0,
+          assetSha256: r.assetSha256 || '',
         };
         if (manual) openUpdateModal();
         else toast('发现新版本 v' + (r.latest || '') + '，可在「设置 → 版本更新」下载', 4600);
@@ -3181,9 +3296,10 @@
       }
       case 'check-update': { if (UPD) dkCheckUpdate(true); return true; }
       case 'open-update': { openUpdateModal(); return true; }
-      case 'update-start': { updStartDownload(); return true; }
+      case 'update-start': { updStartDownload(el && el.dataset ? el.dataset.mode : 'mirror'); return true; }
       case 'update-cancel': { updAbort(); if (updDl) { updDl.state = 'idle'; updDl.error = '已取消下载'; updDl.done = 0; } renderUpdateModal(); return true; }
       case 'update-install': { updInstallNow(); return true; }
+      case 'update-share': { updShareNow(); return true; }
       case 'update-releases': {
         if (UPD && S.dkUpdate && S.dkUpdate.url) UPD.openUrl(S.dkUpdate.url);
         return true;
@@ -3198,6 +3314,21 @@
         return true;
       }
       case 'search-more': runSearch(false); return true;
+      case 'hot-search': {
+        const q = (el.dataset.q || '').trim();
+        if (!q) return true;
+        const qi = $('#q');
+        if (qi) qi.value = q;
+        const qc = $('#q-clear');
+        if (qc) qc.hidden = false;
+        S.search.q = q;
+        S.selection.clear();
+        S.view = 'search';
+        closeRail();
+        renderShellNav();
+        runSearch(true);
+        return true;
+      }
       case 'set-theme': {
         applyTheme(el.dataset.themeOpt);
         toast('外观：' + THEME_LABEL[S.themeChoice]);
@@ -3817,6 +3948,7 @@
     // 客户端壳（桌面 + 手机）：取版本号后自动检查一次更新（仅提示，不自动下载安装）
     if (UPD) {
       UPD.init().then(() => {
+        applyTitle(S.current);   // 版本号取到后刷新一次窗口标题
         renderDkCards();
         if (DK) refreshDkSettings();   // 拉一次缓存总开关 / 上限，播放链路才知是否启用缓存
         setTimeout(() => { if (UPD.version) dkCheckUpdate(false); }, 3000);

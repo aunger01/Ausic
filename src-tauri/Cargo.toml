@@ -1,6 +1,6 @@
 [package]
 name = "ausic-desktop"
-version = "0.4.0"
+version = "0.4.1"
 description = "Ausic Player desktop client"
 authors = ["aunger01"]
 edition = "2021"
@@ -25,12 +25,21 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # 查缓存所在磁盘的可用空间，避免把用户磁盘写满
 fs2 = "0.4"
+# 校验下载到的安装包 SHA-256（更新可能经加速镜像下载）
+sha2 = "0.11"
 
 # Windows 专属：任务栏缩略图工具栏（ITaskbarList3）上一首 / 播放暂停 / 下一首
 # Android 专属：应用内安装 APK（update_install → JNI 调 com.aunger.ausic.AusicInstall → 系统安装界面）
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 ndk-context = "0.1"
+
+# iOS 专属：应用内「存储到文件」导出面板（UIDocumentPickerViewController，复制方式导出）
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSEnumerator", "NSString", "NSURL"] }
+objc2-ui-kit = { version = "0.3", features = ["UIDocumentPickerViewController", "UIApplication", "UIView", "UIWindow", "UIViewController", "block2"] }
+block2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

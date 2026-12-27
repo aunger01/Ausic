@@ -62,6 +62,40 @@ export function applyIosIcons(genAppleDir, iconsIosDir) {
   return { appIconDir, copied };
 }
 
+/** 给 Info.plist 打开「文件」App 共享：UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace。
+ *  应用内更新在 iOS 上把 IPA 存到沙盒 Documents/updates，开启后用户可在「文件 → 我的 iPhone → Ausic」看到，再交给自签工具安装。 */
+export function applyIosFileSharing(xml) {
+  let next = xml;
+  const keys = ['UIFileSharingEnabled', 'LSSupportsOpeningDocumentsInPlace'];
+  const missing = keys.filter((k) => !new RegExp(`<key>\\s*${k}\\s*</key>`).test(next));
+  if (!missing.length) return next;
+  const add = missing.map((k) => `\t<key>${k}</key>\n\t<true/>\n`).join('');
+  const idx = next.lastIndexOf('</dict>');
+  if (idx < 0) throw new Error('Info.plist 结构异常：找不到根 </dict>');
+  return next.slice(0, idx) + add + next.slice(idx);
+}
+
+/** 递归查找指定文件名（限制深度，避免遍历 Xcode DerivedData 里的巨型缓存）。 */
+export function findFiles(dirs, name, maxDepth = 8) {
+  const out = [];
+  const walk = (dir, depth) => {
+    if (depth > maxDepth) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const p = join(dir, entry.name);
+      if (entry.isDirectory()) walk(p, depth + 1);
+      else if (entry.name === name) out.push(p);
+    }
+  };
+  for (const dir of dirs) walk(dir, 0);
+  return out;
+}
+
 /** 递归查找目录（限制深度，避免遍历 Xcode DerivedData 里的巨型缓存）。 */
 export function findDirs(dirs, predicate, maxDepth = 10) {
   const hits = [];
@@ -122,6 +156,22 @@ function main() {
     fail(`写入 iOS 图标失败：${err.message}`);
   }
 
+  // 打开「文件」App 共享：iOS 端应用内更新把 IPA 存到 Documents/updates，用户可在系统「文件」里看到并交给自签工具
+  const plists = findFiles([genDir], 'Info.plist', 6);
+  if (!plists.length) fail('未找到 iOS 工程的 Info.plist');
+  let plistPatched = 0;
+  for (const file of plists) {
+    const raw = readFileSync(file, 'utf8');
+    if (!/<plist[\s>]/.test(raw)) continue; // 跳过二进制 plist
+    const next = applyIosFileSharing(raw);
+    if (next !== raw) {
+      writeFileSync(file, next, 'utf8');
+      plistPatched++;
+      console.log(`[ios] 已开启「文件」App 共享: ${file}`);
+    }
+  }
+  console.log(`[ios] Info.plist 文件共享处理完成（新写入 ${plistPatched} 个，共 ${plists.length} 个）`);
+
   const projects = findDirs([genDir], (name) => name.endsWith('.xcodeproj'), 6)
     .map((dir) => join(dir, 'project.pbxproj'))
     .filter((file) => existsSync(file));
@@ -146,6 +196,22 @@ function main() {
   const appIcon = join(app, 'AppIcon60x60@2x.png');
   if (!existsSync(appIcon)) fail('真机 .app 内缺少 AppIcon60x60@2x.png（应用图标未编入）');
   console.log(`[ios] 已编入应用图标: AppIcon60x60@2x.png（${statSync(appIcon).size} 字节）`);
+
+  // 保险：Xcode 构建出的 .app/Info.plist 可能是二进制 plist 或由工程重新生成，这里用 PlistBuddy 再确认一次文件共享键
+  const appPlist = join(app, 'Info.plist');
+  for (const k of ['UIFileSharingEnabled', 'LSSupportsOpeningDocumentsInPlace']) {
+    const probe = spawnSync('/usr/libexec/PlistBuddy', ['-c', `Print :${k}`, appPlist], { encoding: 'utf8' });
+    if (probe.status !== 0) {
+      const add = spawnSync('/usr/libexec/PlistBuddy', ['-c', `Add :${k} bool true`, appPlist], { encoding: 'utf8' });
+      if (add.status !== 0) fail(`写入 ${k} 到 App Info.plist 失败：${(add.stderr || '').trim()}`);
+    }
+  }
+  const shareOk = ['UIFileSharingEnabled', 'LSSupportsOpeningDocumentsInPlace'].every((k) => {
+    const r = spawnSync('/usr/libexec/PlistBuddy', ['-c', `Print :${k}`, appPlist], { encoding: 'utf8' });
+    return r.status === 0 && /true/i.test(r.stdout || '');
+  });
+  if (!shareOk) fail('App Info.plist 未生效「文件」App 共享键');
+  console.log('[ios] 已确认「文件」App 共享开启（UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace）');
 
   const stage = mkdtempSync(join(tmpdir(), 'ausic-ios-'));
   try {
