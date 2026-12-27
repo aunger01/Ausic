@@ -1234,8 +1234,6 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .dk-limit{display:flex;flex-direction:column;gap:5px}
 .dk-limit-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px;color:var(--ink-2)}
 .dk-limit-head b{font-size:13px;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
-.dk-rec{font-style:normal;margin-left:6px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:10.5px;line-height:1.55;color:var(--ink-3);white-space:nowrap;vertical-align:1px}
-.dk-rec.on{color:var(--accent);border-color:rgba(var(--a),.4);background:rgba(var(--a),.08)}
 .dk-range{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:999px;background:rgba(var(--ink-rgb),.12);outline:0;margin:7px 0;cursor:pointer;accent-color:var(--accent)}
 .dk-range:disabled{opacity:.45;cursor:not-allowed}
 .dk-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:50%;background:var(--knob);border:2px solid var(--accent);box-shadow:0 2px 6px rgba(0,0,0,.2);cursor:pointer}

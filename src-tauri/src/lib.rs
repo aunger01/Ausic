@@ -2,10 +2,12 @@
 // 网页端不会编译也不会调用这里的任何代码，两边共用同一份静态前端。
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 #[cfg(desktop)]
@@ -18,7 +20,12 @@ const DEFAULT_LIMIT: u64 = 2 * 1024 * 1024 * 1024; // 默认缓存上限 2 GB
 const MIN_LIMIT: u64 = 128 * 1024 * 1024;
 /// 缓存上限封顶 128 GB：上限是预算，不能任由大磁盘把缓存放到让用户吃一惊
 const MAX_LIMIT: u64 = 128 * 1024 * 1024 * 1024;
-const MAX_FILE_BYTES: u64 = 120 * 1024 * 1024; // 单曲超过 120 MB 不缓存
+// 单曲缓存上限：桌面 120 MB；手机壳收紧到 40 MB——缓存命中时整首会读进内存交给 WebView 播放，
+// 单曲太大容易让 App 内存峰值过高，被 iOS 系统按内存压力杀掉（杀后台），与磁盘缓存总量无关。
+#[cfg(not(mobile))]
+const MAX_FILE_BYTES: u64 = 120 * 1024 * 1024;
+#[cfg(mobile)]
+const MAX_FILE_BYTES: u64 = 40 * 1024 * 1024;
 const FREE_RESERVE: u64 = 256 * 1024 * 1024; // 缓存所在磁盘至少保留的余量，低于此值不再写入
 const DIR_CONFIG_FILE: &str = "cache-dir.txt";
 const MEDIA_EXTS: [&str; 15] = [
@@ -502,7 +509,8 @@ async fn cache_put(
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status().as_u16()));
     }
-    if let Some(len) = resp.content_length() {
+    let declared = resp.content_length();
+    if let Some(len) = declared {
         if len > MAX_FILE_BYTES {
             return Err("文件过大，不缓存".into());
         }
@@ -513,38 +521,68 @@ async fn cache_put(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    let bytes = resp.bytes().await.map_err(|e| format!("读取失败：{}", e))?;
-    if bytes.is_empty() {
-        return Err("空文件".into());
-    }
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err("文件过大，不缓存".into());
-    }
 
     let dir = dir_of(&state);
-    let ext = detect_ext(&bytes, &url, &content_type);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // 磁盘保护：上限是预算，物理剩余是硬约束；余量不足时放弃本次缓存，绝不给磁盘写满
-    let need = bytes.len() as u64;
     if let Ok(free) = fs2::available_space(&dir) {
+        let need = declared.unwrap_or(0);
         if free < need.saturating_add(FREE_RESERVE) {
             return Err("磁盘剩余空间不足，已跳过缓存".into());
         }
     }
+    // 边下边写临时文件，不在内存里攒整首：手机端内存吃紧时整首驻留会被系统杀后台
+    let tmp = dir.join(format!("{}.{}-{}.part", fnv_hex(&key), now_secs(), std::process::id()));
+    let mut f = match fs::File::create(&tmp) {
+        Ok(f) => f,
+        Err(e) => return Err(format!("写入缓存失败（磁盘可能已满）：{}", e)),
+    };
+    let mut head: Vec<u8> = Vec::with_capacity(64);
+    let mut total: u64 = 0;
+    let mut body = resp.bytes_stream();
+    loop {
+        match body.next().await {
+            None => break,
+            Some(Err(e)) => {
+                drop(f);
+                let _ = fs::remove_file(&tmp);
+                return Err(format!("读取失败：{}", e));
+            }
+            Some(Ok(chunk)) => {
+                total += chunk.len() as u64;
+                if total > MAX_FILE_BYTES {
+                    drop(f);
+                    let _ = fs::remove_file(&tmp);
+                    return Err("文件过大，不缓存".into());
+                }
+                if head.len() < 64 {
+                    let take = (64 - head.len()).min(chunk.len());
+                    head.extend_from_slice(&chunk[..take]);
+                }
+                if let Err(e) = f.write_all(&chunk) {
+                    drop(f);
+                    let _ = fs::remove_file(&tmp);
+                    return Err(format!("写入缓存失败（磁盘可能已满）：{}", e));
+                }
+            }
+        }
+    }
+    drop(f);
+    if total == 0 {
+        let _ = fs::remove_file(&tmp);
+        return Err("空文件".into());
+    }
+
+    let ext = detect_ext(&head, &url, &content_type);
     let file = format!("{}.{}", fnv_hex(&key), ext);
     let target = dir.join(&file);
-    let tmp = dir.join(format!("{}.{}.part", file, now_secs()));
-    if let Err(e) = fs::write(&tmp, &bytes) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("写入缓存失败（磁盘可能已满）：{}", e));
-    }
     if let Err(e) = fs::rename(&tmp, &target) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("写入缓存失败：{}", e));
     }
 
     let now = now_secs();
-    let size = bytes.len() as u64;
+    let size = total;
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         if dir_of(&state) != dir {

@@ -2037,15 +2037,10 @@
   /* 缓存上限不写死档位：按缓存目录所在磁盘的剩余空间动态给范围（最多取剩余的一半，封顶 128 GB） */
   const DK_LIMIT_MIN_GB = 1;
   const DK_LIMIT_CAP_GB = 128;
-  /* iOS 壳：缓存落在 Library/Caches，系统存储紧张时会被回收；给一个更稳的推荐区间 2–4 GB，滑块最高也收到 4 GB */
-  const DK_IOS = !!(window.__TAURI_INTERNALS__ && /iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
-  const DK_IOS_REC_MIN_GB = 2;
-  const DK_IOS_MAX_GB = 4;
   function dkLimitRange(st) {
     const freeGB = st && st.free ? st.free / DK_GB : 0;
-    let maxGB = Math.max(DK_LIMIT_MIN_GB, Math.min(DK_LIMIT_CAP_GB, Math.floor(freeGB > 0 ? freeGB / 2 : 32)));
-    if (DK_IOS) maxGB = Math.max(DK_LIMIT_MIN_GB, Math.min(maxGB, DK_IOS_MAX_GB));
-    const curGB = st ? Math.max(DK_LIMIT_MIN_GB, Math.min(maxGB, Math.round(st.limit / DK_GB))) : (DK_IOS ? DK_IOS_REC_MIN_GB : 2);
+    const maxGB = Math.max(DK_LIMIT_MIN_GB, Math.min(DK_LIMIT_CAP_GB, Math.floor(freeGB > 0 ? freeGB / 2 : 32)));
+    const curGB = st ? Math.max(DK_LIMIT_MIN_GB, Math.min(maxGB, Math.round(st.limit / DK_GB))) : 2;
     return { minGB: DK_LIMIT_MIN_GB, maxGB, curGB };
   }
   /* 离线缓存总开关（默认关闭）：关闭时不读不写缓存，已有缓存保留可管理 / 导出 */
@@ -2075,10 +2070,10 @@
     return `<div class="card-h"><h3>离线缓存</h3><span class="tag">${esc(tag)}</span><label class="dk-switch"><input type="checkbox" id="dk-cache-enabled" role="switch"${on ? ' checked' : ''}><span class="dk-switch-track" aria-hidden="true"></span><span class="dk-switch-label">${on ? '已开启' : '已关闭'}</span></label></div>
       <p class="desc">${desc}</p>
       ${st ? `<div class="dk-limit">
-        <div class="dk-limit-head"><span>缓存上限${DK_IOS ? `<em class="dk-rec${st.limit >= DK_IOS_REC_MIN_GB * DK_GB && st.limit <= DK_IOS_MAX_GB * DK_GB ? ' on' : ''}" id="dk-limit-rec">iOS 推荐 2–4 GB</em>` : ''}</span><b id="dk-limit-val">${fmtBytes(st.limit)}</b></div>
+        <div class="dk-limit-head"><span>缓存上限</span><b id="dk-limit-val">${fmtBytes(st.limit)}</b></div>
         <input type="range" id="dk-limit-range" class="dk-range" min="${rg.minGB}" max="${rg.maxGB}" step="1" value="${rg.curGB}" aria-label="缓存上限（GB）"${on ? '' : ' disabled'}>
-        <div class="dk-limit-foot"><span>最少 ${rg.minGB} GB</span><span>最多 ${rg.maxGB} GB（${DK_IOS ? `iOS 推荐 ${DK_IOS_REC_MIN_GB}–${DK_IOS_MAX_GB} GB，按磁盘剩余的一半` : `按磁盘剩余的一半，封顶 ${DK_LIMIT_CAP_GB} GB`}）</span></div>
-        ${over ? `<span class="dk-warn">${DK_IOS ? `当前上限 ${fmtBytes(st.limit)} 高于 iOS 推荐上限 ${rg.maxGB} GB，建议用滑块调低` : `当前上限 ${fmtBytes(st.limit)} 已超出磁盘可用空间的一半，建议调低`}</span>` : ''}
+        <div class="dk-limit-foot"><span>最少 ${rg.minGB} GB</span><span>最多 ${rg.maxGB} GB（按磁盘剩余的一半，封顶 ${DK_LIMIT_CAP_GB} GB）</span></div>
+        ${over ? `<span class="dk-warn">当前上限 ${fmtBytes(st.limit)} 已超出磁盘可用空间的一半，建议调低</span>` : ''}
       </div>` : ''}
       ${st ? `<div class="dk-dir"><span class="dk-dir-label">存放位置</span><span class="dk-dir-path" title="${escAttr(st.dir || '')}">${esc(st.dir || '—')}</span>${isDesk ? `<div class="dk-acts">
           <button type="button" class="btn ghost sm" data-act="cache-dir-change">${I.folder}<span>更改目录</span></button>
@@ -3340,11 +3335,8 @@
     document.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'dk-limit-range') {
         dkRanging = true;
-        const gbNow = Math.max(1, Math.round(+e.target.value || 1));
         const v = $('#dk-limit-val');
-        if (v) v.textContent = gbNow + ' GB';
-        const rec = $('#dk-limit-rec');
-        if (rec) rec.classList.toggle('on', gbNow >= DK_IOS_REC_MIN_GB && gbNow <= DK_IOS_MAX_GB);
+        if (v) v.textContent = Math.max(1, Math.round(+e.target.value || 1)) + ' GB';
       }
     });
     window.addEventListener('blur', () => { dkRanging = false; });
