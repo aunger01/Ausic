@@ -107,10 +107,11 @@
     favorites: [], playlists: [], meting: [], links: [], local: [],
     lx: [], lxSaved: [], lxStatus: {}, lxTest: {}, lxCooldown: {}, lxCand: [],
     search: { q: '', state: 'idle', results: [], page: 0, more: true, err: '' },
+    selection: new Set(),      // 搜索列表多选（按 track.key）
     queue: [], qIndex: -1, current: null, playing: false, loading: false, stream: null,
     lyric: { status: 'empty', lines: [], active: -1, raw: '' },
     time: 0, dur: 0, dragTime: null,
-    modalTrack: null, railOpen: false, npvOpen: false,
+    modalTrack: null, modalTracks: null, railOpen: false, npvOpen: false,
     plImport: { state: 'idle', link: '', server: '', id: '', name: '', tracks: [], msg: '' },
     exportData: null, m3uPending: null,
     dkCache: null, dkUpdate: null,   // 桌面壳：缓存统计 / 更新检测结果
@@ -268,7 +269,10 @@
       `<div class="nav-title"><span>歌单快捷</span><span class="nav-title-acts"><button type="button" data-act="new-playlist" title="新建歌单" aria-label="新建歌单">${I.plus}</button><button type="button" data-act="import-playlist" title="导入歌单（网易云 / QQ 分享链接）" aria-label="导入歌单">${I.download}</button></span></div>` +
       '<div class="playlists">' +
       (S.playlists.length
-        ? S.playlists.map((p) => `<button type="button" class="pl-item ${S.view === 'playlist:' + p.id ? 'on' : ''}" data-view="playlist:${p.id}">${I.list}<span>${esc(p.name)}</span></button>`).join('')
+        ? S.playlists.map((p) => `<div class="pl-item ${S.view === 'playlist:' + p.id ? 'on' : ''}">
+            <button type="button" class="pl-item-main" data-view="playlist:${p.id}">${I.list}<span>${esc(p.name)}</span></button>
+            ${p.tracks.length ? `<button type="button" class="icon-btn pl-item-play" data-act="play-pl" data-id="${escAttr(p.id)}" title="播放歌单" aria-label="播放歌单">${I.play}</button>` : ''}
+          </div>`).join('')
         : '<div class="side-foot" style="padding:2px 12px">还没有歌单</div>') +
       '</div>' +
       (DK
@@ -440,7 +444,9 @@
     opts = opts || {};
     const playing = !!(S.current && S.current.key === t.key);
     const fav = isFav(t);
-    return `<div class="row ${playing ? 'playing' : ''}" data-key="${escAttr(t.key)}" data-i="${i}"${opts.local ? ' data-local="1"' : ''}>
+    const sel = opts.select && S.selection.has(t.key);
+    return `<div class="row${playing ? ' playing' : ''}${opts.select ? ' selectable' : ''}${sel ? ' selected' : ''}" data-key="${escAttr(t.key)}" data-i="${i}"${opts.local ? ' data-local="1"' : ''}>
+      ${opts.select ? `<button type="button" class="row-check${sel ? ' on' : ''}" data-act="row-check" role="checkbox" aria-checked="${sel ? 'true' : 'false'}" aria-label="选择 ${escAttr(t.title)}" title="选择">${sel ? I.check : ''}</button>` : ''}
       <button type="button" class="row-play" data-act="play" title="播放 / 暂停">${playing && S.playing && !S.loading ? I.pause : I.play}</button>
       <div class="row-cover">${coverInner(t.cover)}</div>
       <div class="row-main">
@@ -479,6 +485,54 @@
       .concat(S.meting.filter((cs) => srcOn('meting:' + cs.id)).map((cs) => cs.name));
   }
 
+  /* ---------------- 搜索列表多选 ---------------- */
+  function selectedTracks() {
+    return S.search.results.filter((t) => S.selection.has(t.key));
+  }
+  function selBarHTML() {
+    const total = S.search.results.length;
+    const n = selectedTracks().length;
+    const all = total > 0 && n === total;
+    return `<button type="button" class="sel-all${all ? ' on' : ''}" data-act="sel-all" role="checkbox" aria-checked="${all ? 'true' : 'false'}" aria-label="全选当前搜索结果"><span class="sel-box">${all ? I.check : ''}</span><span>${all ? '取消全选' : '全选'}</span></button>
+      <span class="sel-count">${n ? '已选 ' + n + ' 首' : '勾选歌曲后可批量收藏 / 加入歌单'}</span>
+      <div class="sel-acts"${n ? '' : ' hidden'}>
+        <button type="button" class="btn sm" data-act="sel-fav">${I.heart}<span>加入收藏</span></button>
+        <button type="button" class="btn sm primary" data-act="sel-add">${I.list}<span>加入歌单</span></button>
+        <button type="button" class="btn sm ghost" data-act="sel-clear">清空</button>
+      </div>`;
+  }
+  function syncSelUI() {
+    const bar = $('#selbar');
+    if (bar) bar.innerHTML = selBarHTML();
+    $$('.row.selectable').forEach((row) => {
+      const on = S.selection.has(row.dataset.key);
+      row.classList.toggle('selected', on);
+      const box = row.querySelector('.row-check');
+      if (!box) return;
+      box.classList.toggle('on', on);
+      box.setAttribute('aria-checked', on ? 'true' : 'false');
+      box.innerHTML = on ? I.check : '';
+    });
+  }
+  function clearSelection() {
+    if (!S.selection.size) return;
+    S.selection.clear();
+    syncSelUI();
+  }
+  function toggleRowSel(key) {
+    if (S.selection.has(key)) S.selection.delete(key);
+    else S.selection.add(key);
+    syncSelUI();
+  }
+  function toggleSelectAll() {
+    const list = S.search.results;
+    if (!list.length) return;
+    const all = selectedTracks().length === list.length;
+    if (all) S.selection.clear();
+    else list.forEach((t) => S.selection.add(t.key));
+    syncSelUI();
+  }
+
   function viewSearch() {
     const st = S.search;
     const enabledNames = enabledSourceNames();
@@ -490,7 +544,8 @@
     } else if (!st.results.length && st.state === 'done') {
       body = `<div class="empty"><div class="eic">${I.info}</div><b>没有结果</b><p>${esc(st.err || '换个关键词试试，或者检查一下音源开关')}</p></div>`;
     } else {
-      body = `<div class="list">${st.results.map((t, i) => rowHTML(t, i)).join('')}</div>` +
+      body = (st.results.length ? `<div class="selbar" id="selbar">${selBarHTML()}</div>` : '') +
+        `<div class="list">${st.results.map((t, i) => rowHTML(t, i, { select: true })).join('')}</div>` +
         (st.more
           ? `<div class="list-more"><button type="button" class="btn ghost" data-act="search-more">${st.state === 'loading' ? '<span class="spinner"></span>' : I.plus}<span>${st.state === 'loading' ? '加载中…' : '加载更多'}</span></button></div>`
           : `<div class="list-more"><span class="form-msg">已经到底了 · 共 ${st.results.length} 首</span></div>`);
@@ -672,6 +727,7 @@
           <button type="button" class="src-row as-btn" data-view="playlist:${p.id}">
             ${I.list}<span class="s-grow"><span class="s-name">${esc(p.name)}</span></span>
             <span class="form-msg">${p.tracks.length} 首</span></button>
+          ${p.tracks.length ? `<button type="button" class="icon-btn pl-play-btn" data-act="play-pl" data-id="${escAttr(p.id)}" title="播放歌单" aria-label="播放歌单">${I.play}</button>` : ''}
           <button type="button" class="icon-btn pl-more-btn" data-act="pl-more" data-id="${escAttr(p.id)}" title="更多操作（重命名 / 导出 / 删除）" aria-label="更多操作">${I.more}</button>
         </div>`).join('')}
       </div>
@@ -1793,6 +1849,37 @@
     toast('已加入《' + p.name + '》');
     return true;
   }
+  function addTracksToPlaylist(pid, tracks) {
+    const p = S.playlists.find((x) => x.id === pid);
+    if (!p || !tracks || !tracks.length) return 0;
+    const keys = new Set(p.tracks.map((x) => x.key));
+    let added = 0;
+    for (const t of tracks) {
+      if (!t || keys.has(t.key)) continue;
+      keys.add(t.key);
+      p.tracks.push(t);
+      added++;
+    }
+    if (added) ls.set('playlists', S.playlists);
+    return added;
+  }
+  function batchFav(tracks) {
+    const keys = new Set(S.favorites.map((x) => x.key));
+    let added = 0;
+    for (const t of tracks) {
+      if (!t || keys.has(t.key)) continue;
+      keys.add(t.key);
+      S.favorites.unshift(t);
+      added++;
+    }
+    if (added) {
+      ls.set('favorites', S.favorites);
+      renderNowPlaying();
+      syncRows();
+      if (S.view === 'favorites' || S.view === 'mine') renderMain();
+    }
+    toast('已收藏 ' + added + ' 首' + (added < tracks.length ? '（' + (tracks.length - added) + ' 首已在收藏里）' : ''));
+  }
 
   function removeFromQueue(i) {
     if (i < 0 || i >= S.queue.length) return;
@@ -1819,6 +1906,7 @@
     $('#modal').classList.remove('show');
     $('#modal').setAttribute('aria-hidden', 'true');
     S.modalTrack = null;
+    S.modalTracks = null;
   }
 
   function openNewPlaylistModal() {
@@ -1851,6 +1939,17 @@
         }).join('')
       : '<div class="form-msg" style="padding:8px 8px 12px">还没有歌单，在下面新建一个并加入这首</div>';
     openModal('加入歌单', list, '<input id="modal-input" placeholder="新歌单名称…" maxlength="24"><button type="button" class="btn primary" data-act="m-create-add">新建并加入</button>');
+  }
+
+  function openBatchAddToPlaylist(tracks) {
+    S.modalTracks = tracks;
+    const list = S.playlists.length
+      ? S.playlists.map((p) => {
+          const have = p.tracks.filter((x) => tracks.some((t) => t.key === x.key)).length;
+          return `<button type="button" class="m-item" data-act="m-add-pl-batch" data-id="${escAttr(p.id)}">${I.list}<span>${esc(p.name)}</span>${have === tracks.length ? `<span class="m-check">${I.check}</span>` : `<span class="m-count">${p.tracks.length}${have ? ' · 已有 ' + have : ''}</span>`}</button>`;
+        }).join('')
+      : '<div class="form-msg" style="padding:8px 8px 12px">还没有歌单，在下面新建一个并加入这些歌</div>';
+    openModal('把 ' + tracks.length + ' 首歌加入歌单', list, '<input id="modal-input" placeholder="新歌单名称…" maxlength="24"><button type="button" class="btn primary" data-act="m-create-add-batch">新建并加入</button>');
   }
 
   /* ============================================================
@@ -2131,7 +2230,7 @@
     if (!reset) {
       if (S.search.state === 'loading' || !S.search.more) return;
     }
-    if (reset) { S.search.results = []; S.search.page = 0; S.search.more = true; S.search.err = ''; }
+    if (reset) { S.search.results = []; S.search.page = 0; S.search.more = true; S.search.err = ''; S.selection.clear(); }
     const seq = ++searchSeq;
     S.search.state = 'loading';
     S.view = 'search';
@@ -2497,6 +2596,30 @@
         if (t) openAddToPlaylist(t);
         return true;
       }
+      case 'row-check': {
+        if (e) e.stopPropagation();
+        const row = el.closest('.row');
+        if (row) toggleRowSel(row.dataset.key);
+        return true;
+      }
+      case 'sel-all': {
+        toggleSelectAll();
+        return true;
+      }
+      case 'sel-clear': {
+        clearSelection();
+        return true;
+      }
+      case 'sel-fav': {
+        const tracks = selectedTracks();
+        if (tracks.length) batchFav(tracks);
+        return true;
+      }
+      case 'sel-add': {
+        const tracks = selectedTracks();
+        if (tracks.length) openBatchAddToPlaylist(tracks);
+        return true;
+      }
       case 'track-more': {
         if (e) e.stopPropagation();
         const row = el.closest('.row');
@@ -2750,6 +2873,27 @@
         if (track && addToPlaylist(el.dataset.id, track)) { closeModal(); if (S.view.indexOf('playlist:') === 0) renderMain(); }
         return true;
       }
+      case 'm-add-pl-batch': {
+        const tracks = S.modalTracks;
+        if (tracks && tracks.length) {
+          const p = S.playlists.find((x) => x.id === el.dataset.id);
+          const added = addTracksToPlaylist(el.dataset.id, tracks);
+          closeModal();
+          toast(added ? '已加入《' + (p ? p.name : '歌单') + '》' + added + ' 首' + (added < tracks.length ? '（其余已存在）' : '')
+            : '选中的歌都已在《' + (p ? p.name : '歌单') + '》里了');
+          if (S.view.indexOf('playlist:') === 0) renderMain();
+        }
+        return true;
+      }
+      case 'm-create-add-batch': {
+        const name = ($('#modal-input') && $('#modal-input').value) || '';
+        const tracks = S.modalTracks;
+        const p = createPlaylist(name);
+        if (tracks && tracks.length) addTracksToPlaylist(p.id, tracks);
+        closeModal();
+        toast('已新建《' + p.name + '》并加入 ' + (tracks ? tracks.length : 0) + ' 首');
+        return true;
+      }
       case 'm-rename': {
         const p = S.playlists.find((x) => x.id === S.renameId);
         const name = ($('#modal-input') && $('#modal-input').value || '').trim();
@@ -2898,6 +3042,7 @@
       e.preventDefault();
       const q = $('#q').value.trim();
       S.search.q = q;
+      S.selection.clear();
       if (!q) { S.search.state = 'idle'; S.search.results = []; if (S.view === 'search') renderMain(); return; }
       S.view = 'search';
       closeRail();
@@ -2907,11 +3052,11 @@
     $('#q').addEventListener('input', () => {
       const has = !!$('#q').value;
       $('#q-clear').hidden = !has;
-      if (!has) { S.search.q = ''; S.search.state = 'idle'; S.search.results = []; if (S.view === 'search') { renderMain(); } }
+      if (!has) { S.search.q = ''; S.search.state = 'idle'; S.search.results = []; S.selection.clear(); if (S.view === 'search') { renderMain(); } }
     });
     $('#q-clear').addEventListener('click', () => {
       $('#q').value = ''; $('#q-clear').hidden = true;
-      S.search.q = ''; S.search.state = 'idle'; S.search.results = [];
+      S.search.q = ''; S.search.state = 'idle'; S.search.results = []; S.selection.clear();
       if (S.view === 'search') renderMain();
       $('#q').focus();
     });
