@@ -17,6 +17,8 @@ use tauri_plugin_opener::OpenerExt;
 
 #[cfg(windows)]
 mod taskbar;
+#[cfg(windows)]
+mod smtc;
 
 const REPO: &str = "aunger01/Ausic";
 const RELEASES_PAGE: &str = "https://github.com/aunger01/Ausic/releases";
@@ -106,6 +108,28 @@ struct UpdateState {
     http: reqwest::Client,
     downloading: AtomicBool,
     cancel: AtomicBool,
+}
+
+/// 系统媒体控制（Windows SMTC）展示信息：由前端在切歌 / 播放暂停 / 拖动进度时推送
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaInfo {
+    #[serde(default)]
+    pub playing: bool,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub cover: String,
+    /// 总时长（秒）
+    #[serde(default)]
+    pub duration: f64,
+    /// 当前进度（秒）
+    #[serde(default)]
+    pub position: f64,
 }
 
 /// 按当前平台从 Release 资产里挑安装包：Windows 优先 NSIS setup.exe，macOS 取 dmg，Linux 取 AppImage，手机取 apk / ipa
@@ -247,6 +271,15 @@ fn shell_set_playing(playing: bool) {
     taskbar::set_playing(playing);
     #[cfg(not(windows))]
     let _ = playing;
+}
+
+/// 前端把当前曲目信息推给系统媒体控制（仅 Windows SMTC 有效；其它平台空实现）
+#[tauri::command]
+fn shell_set_media(info: MediaInfo) {
+    #[cfg(windows)]
+    smtc::update(info);
+    #[cfg(not(windows))]
+    let _ = info;
 }
 
 #[cfg(desktop)]
@@ -1131,12 +1164,17 @@ async fn check_update(app: AppHandle, state: State<'_, CacheState>) -> Result<Up
             asset_size: 0,
         });
     }
-    let has_update = ver_cmp(&latest, &current) > 0;
+    let mut has_update = ver_cmp(&latest, &current) > 0;
     let (asset_name, asset_url, asset_size) = if has_update {
         pick_update_asset(&v)
     } else {
         (String::new(), String::new(), 0)
     };
+    // 最新 Release 里没有本平台的安装包：说明该平台这一版没有改动、直接沿用旧包（发版工作流会跳过无改动的平台），
+    // 对本平台不算有更新；等下次真正出了本平台的包再提示。
+    if has_update && asset_url.is_empty() {
+        has_update = false;
+    }
     Ok(UpdateInfo {
         current,
         latest,
@@ -1337,10 +1375,55 @@ fn update_install(app: AppHandle, path: String) -> Result<String, String> {
         }
         return Ok("安装包已保存，请用软件包管理器安装（deb / rpm）".into());
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        return android_install_apk(&p);
+    }
+    #[cfg(target_os = "ios")]
     {
         let _ = app;
         return Ok(format!("安装包已保存到：{}", path));
+    }
+}
+
+/// Android：把下载好的 APK 交给系统自带的安装界面。
+/// 安卓 7.0 起不能直接给路径，必须经 FileProvider 包成 content:// 再授予临时读权限，
+/// 并声明 REQUEST_INSTALL_PACKAGES（详见 src-tauri/android/AusicInstall.java，由 CI 补进生成的安卓工程）。
+#[cfg(target_os = "android")]
+fn android_install_apk(p: &Path) -> Result<String, String> {
+    use jni::objects::{JObject, JString, JValue};
+    use jni::JavaVM;
+    let path = p.to_string_lossy().to_string();
+    let ctx = ndk_context::android_context();
+    let vm = unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) }
+        .map_err(|e| format!("无法连接 Android 运行时：{}", e))?;
+    let mut env = vm
+        .attach_current_thread()
+        .map_err(|e| format!("无法连接 Android 运行时：{}", e))?;
+    let context = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
+    let jpath = env.new_string(&path).map_err(|e| e.to_string())?;
+    let jpath_obj: JObject = jpath.into();
+    let ret = env
+        .call_static_method(
+            "com/aunger/ausic/AusicInstall",
+            "install",
+            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+            &[JValue::Object(&context), JValue::Object(&jpath_obj)],
+        )
+        .map_err(|e| format!("无法调用系统安装器：{}", e))?;
+    let obj = ret.l().map_err(|e| format!("系统安装器返回异常：{}", e))?;
+    let jstr = JString::from(obj);
+    let res: String = env
+        .get_string(&jstr)
+        .map_err(|e| e.to_string())?
+        .into();
+    match res.as_str() {
+        "ok" => Ok("已打开系统安装界面，按提示完成安装即可".into()),
+        "need_permission" => {
+            Ok("请先允许 Ausic「安装未知应用」，授权后回到这里再点「立即安装」".into())
+        }
+        other => Err(other.strip_prefix("err:").unwrap_or(other).to_string()),
     }
 }
 
@@ -1425,6 +1508,8 @@ pub fn run() {
             setup_tray(app)?;
             #[cfg(windows)]
             taskbar::setup(app.handle());
+            #[cfg(windows)]
+            smtc::setup(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1484,7 +1569,8 @@ pub fn run() {
             shell_set_close_action,
             shell_hide_to_tray,
             shell_quit,
-            shell_set_playing
+            shell_set_playing,
+            shell_set_media
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ausic");

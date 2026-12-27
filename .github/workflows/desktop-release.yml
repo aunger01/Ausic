@@ -1,9 +1,13 @@
 # 打 tag（v*）即云端构建 Windows / macOS（双芯片通用包）/ Linux 三端安装包，并同时尝试产出 Android APK 与 iOS 未签名 IPA，
 # 全部挂到同一个正式 Release：
 # - 客户端「版本更新」检测读的是 GitHub 最新正式 Release，Draft 对它不可见（手动触发 workflow_dispatch 仍留 Draft 预览）。
-# - Android：自签名 release APK（密钥放在仓库 Secrets：ANDROID_KEY_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD），手机直接安装。
+# - Android：自签名 release APK（密钥放在仓库 Secrets：ANDROID_KEY_BASE64 / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD），手机直接安装；
+#   应用内「立即安装」走系统自带安装器（src-tauri/android/AusicInstall.java + FileProvider，由 scripts/patch-android-install.py 补进生成的安卓工程）。
 # - iOS：未签名 IPA，需用 AltStore / SideStore / Sideloadly 等工具以自有 Apple ID 重签后安装，无法上架 App Store。
 # - 桌面自用不签名：Windows 首次运行点「仍要运行」，macOS 在 系统设置 → 隐私与安全性 → 仍要打开。
+# - 按改动跳过重打包：plan 任务用 scripts/release-plan.mjs 对比上一个 tag，只重打「真的有改动」的平台；
+#   没改动的平台不再重新打包，发布说明里会给出这些平台上一版安装包的下载链接（客户端更新检测遇到最新版没有本平台包也不提示更新）。
+#   workflow_dispatch 可用 targets 输入强制指定（all 或逗号列表）覆盖自动判断，留空则按改动自动判断。
 # - 发布说明：所有任务跑完后由末尾的 notes 任务用 scripts/release-notes.mjs 生成并写回 Release 正文；
 #   发版前把面向用户的更新内容写进 release-notes/<tag>.md（内部实现不必写），未写时用两次 tag 间提交标题兜底。
 name: Ausic Build
@@ -13,32 +17,103 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      targets:
+        description: '要重打的平台：留空=按改动自动判断；all=全部重打；或逗号列表 windows,linux,macos,android,ios'
+        required: false
+        default: ''
 
 jobs:
-  build:
+  # 先算清楚这次哪些平台需要重新打包，并准备好 Release（后续任务都往它上面挂资产）
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      macos: ${{ steps.plan.outputs.macos }}
+      android: ${{ steps.plan.outputs.android }}
+      ios: ${{ steps.plan.outputs.ios }}
+      any: ${{ steps.plan.outputs.any }}
+      skipped: ${{ steps.plan.outputs.skipped }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 需要完整 tag 历史来对比上一个 tag 的改动文件
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compute release plan
+        id: plan
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: node scripts/release-plan.mjs "${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}"
+
+  release:
+    needs: plan
+    if: ${{ needs.plan.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-22.04
-            args: ''
-          - platform: windows-latest
-            args: ''
-          - platform: macos-latest
-            # Apple Silicon runner 上交叉编 Intel，合成通用包
-            args: '--target universal-apple-darwin'
-            # 去掉资产名里的 universal：Ausic-<ver>-mac.dmg / .app.tar.gz / .sig
-            assetNamePattern: '[name]-[version]-mac[ext]'
+    steps:
+      - name: Create release if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Ausic $TAG" --notes "构建产物上传中，发布说明稍后补齐。" --latest
+          fi
+          gh release view "$TAG"
 
-    runs-on: ${{ matrix.platform }}
+  build-windows:
+    needs: [plan, release]
+    if: ${{ needs.plan.outputs.windows == 'true' }}
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and attach to Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+          releaseName: "Ausic ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}"
+          releaseBody: "构建产物上传中，发布说明稍后补齐。"
+          releaseDraft: ${{ github.ref_type != 'tag' }}
+          prerelease: false
+          args: ''
+
+  build-linux:
+    needs: [plan, release]
+    if: ${{ needs.plan.outputs.linux == 'true' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -57,10 +132,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -76,17 +148,56 @@ jobs:
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
           releaseName: "Ausic ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}"
-          # 占位正文；全部平台构建完成后由末尾 notes 任务替换为「本次更新 + 下载与安装」
           releaseBody: "构建产物上传中，发布说明稍后补齐。"
-          # tag 推送 → 直接发布正式版（更新检测可见）；手动 workflow_dispatch → 留 Draft 预览不对外
           releaseDraft: ${{ github.ref_type != 'tag' }}
           prerelease: false
-          args: ${{ matrix.args }}
-          # 空 pattern 对 Windows / Linux 无影响，保持 tauri CLI 原资产名（架构标识保留）
-          assetNamePattern: ${{ matrix.assetNamePattern }}
+          args: ''
+
+  build-macos:
+    needs: [plan, release]
+    if: ${{ needs.plan.outputs.macos == 'true' }}
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and attach to Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+          releaseName: "Ausic ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}"
+          releaseBody: "构建产物上传中，发布说明稍后补齐。"
+          releaseDraft: ${{ github.ref_type != 'tag' }}
+          prerelease: false
+          # Apple Silicon runner 上交叉编 Intel，合成通用包
+          args: '--target universal-apple-darwin'
+          # 去掉资产名里的 universal：Ausic-<ver>-mac.dmg / .app.tar.gz / .sig
+          assetNamePattern: '[name]-[version]-mac[ext]'
 
   android:
     name: Android APK
+    needs: [plan, release]
+    if: ${{ needs.plan.outputs.android == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -150,6 +261,11 @@ jobs:
           cmp src-tauri/icons/android/mipmap-xxxhdpi/ic_launcher.png "$RES/mipmap-xxxhdpi/ic_launcher.png"
           echo "== icons applied ==" && ls -l "$RES/mipmap-xxxhdpi/" "$RES/values/"
 
+      # 应用内安装 APK：把 AusicInstall.java（FileProvider + 系统安装界面 Intent）与 file_paths.xml 放进生成工程，
+      # 并给 AndroidManifest.xml 补 REQUEST_INSTALL_PACKAGES 权限与 FileProvider 声明
+      - name: Patch Android project for in-app APK install
+        run: python3 scripts/patch-android-install.py
+
       - name: Build Android APK (release, arm64 + armv7)
         run: npx tauri android build --apk --ci --target aarch64 armv7
 
@@ -201,6 +317,8 @@ jobs:
 
   ios:
     name: iOS IPA
+    needs: [plan, release]
+    if: ${{ needs.plan.outputs.ios == 'true' }}
     runs-on: macos-latest
     permissions:
       contents: write
@@ -254,9 +372,9 @@ jobs:
 
   notes:
     name: Release notes
-    # 等各平台产物都挂完再写正文；即使某个平台失败，也把已经产出的内容配上说明
-    needs: [build, android, ios]
-    if: ${{ always() && !cancelled() }}
+    # 等各平台产物都挂完再写正文；即使某个平台失败或本次跳过，也把已经产出的内容配上说明
+    needs: [plan, release, build-windows, build-linux, build-macos, android, ios]
+    if: ${{ always() && !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -274,6 +392,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', github.run_number) }}
+          # 本次没有重新打包的平台（逗号列表），release-notes.mjs 会为它们补上一版安装包的下载链接
+          SKIPPED: ${{ needs.plan.outputs.skipped }}
         run: |
           set -euo pipefail
           for i in $(seq 1 30); do

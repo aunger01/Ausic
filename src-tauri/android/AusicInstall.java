@@ -1,0 +1,52 @@
+package com.aunger.ausic;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+
+import androidx.core.content.FileProvider;
+
+import java.io.File;
+
+/**
+ * Android 应用内安装：把已下载到应用缓存目录的 APK 交给系统自带的安装界面（PackageInstaller）。
+ *
+ * 安卓 7.0 起不允许把文件路径直接交给别的应用，必须用 FileProvider 包成 content:// 地址并授予临时读权限；
+ * 同时需要清单里声明 REQUEST_INSTALL_PACKAGES，且用户已允许本应用「安装未知应用」。
+ * 由 Rust 侧通过 JNI（ndk_context 提供的 Application Context）静态调用 {@link #install(Context, String)}。
+ * 返回值："ok" 已拉起系统安装器；"need_permission" 已跳到授权页；"err:xxx" 失败原因。
+ */
+public final class AusicInstall {
+    private AusicInstall() {}
+
+    public static String install(Context ctx, String path) {
+        try {
+            File apk = new File(path);
+            if (!apk.isFile()) return "err:安装包不存在，请重新下载";
+
+            if (Build.VERSION.SDK_INT >= 26) {
+                // 用户还没允许本应用安装未知应用：先跳到系统授权页，回来后再点「立即安装」
+                if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                    Intent set = new Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:" + ctx.getPackageName()));
+                    set.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(set);
+                    return "need_permission";
+                }
+            }
+
+            Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
+            Intent it = new Intent(Intent.ACTION_VIEW);
+            it.setDataAndType(uri, "application/vnd.android.package-archive");
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            ctx.startActivity(it);
+            return "ok";
+        } catch (Exception e) {
+            String msg = e.getMessage();
+            return "err:" + (msg == null || msg.isEmpty() ? e.getClass().getSimpleName() : msg);
+        }
+    }
+}

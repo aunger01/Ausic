@@ -97,6 +97,8 @@
     api.shellHide = () => invoke('shell_hide_to_tray').catch(() => {});
     api.shellQuit = () => invoke('shell_quit').catch(() => {});
     api.shellSetPlaying = (playing) => { invoke('shell_set_playing', { playing: !!playing }).catch(() => {}); };
+    /* 系统媒体控制（Windows SMTC）：歌名 / 歌手 / 专辑 / 封面 URL / 播放状态 / 时长与进度（秒） */
+    api.shellSetMedia = (info) => { invoke('shell_set_media', { info: info || {} }).catch(() => {}); };
   }
   window.AusicDesktop = api;
   window.AusicMobileUpdate = api;

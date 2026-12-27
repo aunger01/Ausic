@@ -1,6 +1,6 @@
 [package]
 name = "ausic-desktop"
-version = "0.3.1"
+version = "0.4.0"
 description = "Ausic Player desktop client"
 authors = ["aunger01"]
 edition = "2021"
@@ -27,6 +27,11 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 fs2 = "0.4"
 
 # Windows 专属：任务栏缩略图工具栏（ITaskbarList3）上一首 / 播放暂停 / 下一首
+# Android 专属：应用内安装 APK（update_install → JNI 调 com.aunger.ausic.AusicInstall → 系统安装界面）
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
@@ -35,4 +40,8 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Gdi",
   "Win32_System_Com",
   "Win32_System_Registry",
+  "Win32_System_WinRT",
+  "Foundation",
+  "Media",
+  "Storage_Streams",
 ] }

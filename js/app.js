@@ -1793,7 +1793,7 @@
   function bindAudio() {
     audio.addEventListener('play', () => {
       radioRetry = 0; wantPlay = true; S.playing = true;
-      if (shellAvailable()) DK.shellSetPlaying(true);   // 任务栏缩略图按钮切到「暂停」
+      if (shellAvailable()) { DK.shellSetPlaying(true); pushShellMedia(null, true); }   // 任务栏缩略图按钮 / 系统媒体卡片切到「暂停」
       lastAudioTime = audio.currentTime || 0;
       // iOS 需在音频成为 Now Playing 后（每次 play）重注册，锁屏才会显示上一首 / 下一首
       updatePlaybackState('playing');
@@ -1802,7 +1802,7 @@
     });
     audio.addEventListener('pause', () => {
       S.playing = false; updatePlaybackState('paused');
-      if (shellAvailable()) DK.shellSetPlaying(false);   // 任务栏缩略图按钮切回「播放」
+      if (shellAvailable()) { DK.shellSetPlaying(false); pushShellMedia(null, false); }   // 任务栏缩略图按钮 / 系统媒体卡片切回「播放」
       renderNowPlaying(); syncRows();
     });
     audio.addEventListener('timeupdate', () => {
@@ -1823,6 +1823,7 @@
     });
     audio.addEventListener('loadedmetadata', () => {
       lastAudioTime = audio.currentTime || 0;
+      pushShellMedia();
       if (S.current && isFinite(audio.duration) && audio.duration > 0) {
         S.dur = audio.duration;
         if (!S.current.dur) S.current.dur = Math.round(audio.duration);
@@ -1836,6 +1837,7 @@
       }
       next();
     });
+    audio.addEventListener('seeked', () => { pushShellMedia(); });
     audio.addEventListener('error', () => {
       if (S.loading || !S.current || audioKey !== S.current.key) return;
       if (!audio.error) return;
@@ -1859,7 +1861,24 @@
     if (!('mediaSession' in navigator)) return;
     try { navigator.mediaSession.playbackState = state; } catch (e) {}
   }
+  /* 桌面壳（Windows SMTC）：把当前曲目 / 播放状态 / 进度推给系统媒体控制（音量键媒体卡片、媒体键、耳机按键） */
+  function pushShellMedia(track, playing) {
+    if (!shellAvailable() || !DK.shellSetMedia) return;
+    track = track || S.current;
+    if (!track) return;
+    const dur = (isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (Number(track.dur) || 0);
+    const pos = audio.currentTime || 0;
+    try {
+      DK.shellSetMedia({
+        playing: playing == null ? !audio.paused : !!playing,
+        title: track.title || '', artist: track.artist || '', album: track.album || '',
+        cover: /^https?:\/\//i.test(track.cover || '') ? track.cover : '',
+        duration: Number(dur) || 0, position: Number(pos) || 0,
+      });
+    } catch (e) {}
+  }
   function updateMediaSession(track) {
+    pushShellMedia(track);
     if (!('mediaSession' in navigator)) return;
     try {
       const artwork = track.cover ? [{ src: track.cover, sizes: '240x240', type: 'image/jpeg' }] : [];
