@@ -448,23 +448,23 @@ fn cache_get(state: State<'_, CacheState>, key: String) -> Result<tauri::ipc::Re
     let Some(file) = file else {
         return Ok(tauri::ipc::Response::new(Vec::new()));
     };
-    match fs::read(dir_of(state).join(&file)) {
+    match fs::read(dir_of(&state).join(&file)) {
         Ok(bytes) if !bytes.is_empty() => {
             {
                 let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(e) = idx.entries.get_mut(&key) {
                     e.used = now_secs();
                 }
-                save_index(&dir_of(state), &idx);
+                save_index(&dir_of(&state), &idx);
             }
             Ok(tauri::ipc::Response::new(bytes))
         }
         _ => {
             let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(e) = idx.entries.remove(&key) {
-                let _ = fs::remove_file(dir_of(state).join(&e.file));
+                let _ = fs::remove_file(dir_of(&state).join(&e.file));
             }
-            save_index(&dir_of(state), &idx);
+            save_index(&dir_of(&state), &idx);
             Ok(tauri::ipc::Response::new(Vec::new()))
         }
     }
@@ -521,7 +521,7 @@ async fn cache_put(
         return Err("文件过大，不缓存".into());
     }
 
-    let dir = dir_of(state);
+    let dir = dir_of(&state);
     let ext = detect_ext(&bytes, &url, &content_type);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // 磁盘保护：上限是预算，物理剩余是硬约束；余量不足时放弃本次缓存，绝不给磁盘写满
@@ -547,7 +547,7 @@ async fn cache_put(
     let size = bytes.len() as u64;
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
-        if dir_of(state) != dir {
+        if dir_of(&state) != dir {
             // 下载途中用户切换了缓存目录，本次放弃入库，避免索引指向错目录
             let _ = fs::remove_file(&target);
             drop(idx);
@@ -587,9 +587,9 @@ fn cache_remove(state: State<'_, CacheState>, key: String) -> CacheStats {
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(e) = idx.entries.remove(&key) {
-            let _ = fs::remove_file(dir_of(state).join(&e.file));
+            let _ = fs::remove_file(dir_of(&state).join(&e.file));
         }
-        save_index(&dir_of(state), &idx);
+        save_index(&dir_of(&state), &idx);
     }
     build_stats(&state)
 }
@@ -599,9 +599,9 @@ fn cache_clear(state: State<'_, CacheState>) -> CacheStats {
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         for (_, e) in idx.entries.drain() {
-            let _ = fs::remove_file(dir_of(state).join(&e.file));
+            let _ = fs::remove_file(dir_of(&state).join(&e.file));
         }
-        save_index(&dir_of(state), &idx);
+        save_index(&dir_of(&state), &idx);
     }
     build_stats(&state)
 }
@@ -611,7 +611,7 @@ fn cache_set_enabled(state: State<'_, CacheState>, enabled: bool) -> CacheStats 
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         idx.enabled = enabled;
-        save_index(&dir_of(state), &idx);
+        save_index(&dir_of(&state), &idx);
     }
     build_stats(&state)
 }
@@ -621,8 +621,8 @@ fn cache_set_limit(state: State<'_, CacheState>, limit: u64) -> CacheStats {
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         idx.limit = limit.clamp(MIN_LIMIT, MAX_LIMIT);
-        evict(&mut idx, &dir_of(state), "");
-        save_index(&dir_of(state), &idx);
+        evict(&mut idx, &dir_of(&state), "");
+        save_index(&dir_of(&state), &idx);
     }
     build_stats(&state)
 }
@@ -649,13 +649,13 @@ fn cache_set_dir(state: State<'_, CacheState>, path: String) -> Result<CacheStat
     fs::write(&probe, b"ok").map_err(|e| format!("目录不可写：{}", e))?;
     let _ = fs::remove_file(&probe);
 
-    let old = dir_of(state);
+    let old = dir_of(&state);
     if target == old {
         write_custom_dir(&state.config_file, if is_default { None } else { Some(target.as_path()) })?;
         return Ok(build_stats(&state));
     }
 
-    let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
+    let idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
     let total_need: u64 = idx.entries.values().map(|e| e.size).sum();
     if let Ok(free) = fs2::available_space(&target) {
         if free < total_need.saturating_add(FREE_RESERVE) {
@@ -732,7 +732,7 @@ fn cache_export(
     }
     fs::create_dir_all(&target).map_err(|e| format!("无法创建导出目录：{}", e))?;
     let idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
-    let base = dir_of(state);
+    let base = dir_of(&state);
     let mut out = Vec::new();
     for key in keys {
         let Some(e) = idx.entries.get(&key) else { continue; };
