@@ -720,7 +720,7 @@
     </a>`;
   }
   function viewAbout() {
-    const ver = UPD && UPD.version ? 'v' + UPD.version : '网页版';
+    const ver = UPD && UPD.version ? `<span class="about-ver">v${esc(UPD.version)}</span>` : '';   // 网页端没有版本号，也不加「网页版」徽标
     const links =
       aboutLinkHTML(I.github, '代码仓库', 'GitHub · aunger01/Ausic', ABOUT_URL) +
       aboutLinkHTML(I.download, '最新版本', 'GitHub Releases · 各端安装包', ABOUT_URL + '/releases') +
@@ -728,7 +728,7 @@
     return `<section class="view about-view">
       <div class="about-hero">
         <img class="about-logo" src="app-logo.png" alt="Ausic">
-        <div class="about-title"><b>Ausic</b><span class="about-ver">${esc(ver)}</span></div>
+        <div class="about-title"><b>Ausic</b>${ver}</div>
         <p class="about-tag">一款干净的在线音乐播放器：搜索、歌单、歌词、电台、本地音乐与离线缓存，网页与各端同源。</p>
       </div>
       <div class="about-card">
