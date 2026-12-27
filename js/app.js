@@ -115,6 +115,7 @@
     plImport: { state: 'idle', link: '', server: '', id: '', name: '', tracks: [], msg: '' },
     exportData: null, m3uPending: null,
     dkCache: null, dkUpdate: null,   // 桌面壳：缓存统计 / 更新检测结果
+    shell: { closeAction: 'ask' },   // 桌面壳：关闭窗口时（ask 每次询问 / tray 托盘 / quit 直接退出）
   };
 
   let token = 0;             // 每次起播递增，避免过期异步回调串台
@@ -664,6 +665,7 @@
             `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
         </div>
       </div>
+      ${shellAvailable() ? `<div class="mod" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
       ${DK ? `<div class="mod" id="dk-cache-card">${dkCacheCardHTML()}</div>` : ''}
       ${MU ? `<div class="mod" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
     </div></section>`;
@@ -694,6 +696,7 @@
           <div class="accent-opts">${ACCENTS.map(([id, label, color]) =>
             `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
         </div>
+        ${shellAvailable() ? `<div class="card" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
         ${DK ? `<div class="card" id="dk-cache-card">${dkCacheCardHTML()}</div>
         <div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : MU ? `<div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
       </div>
@@ -1748,6 +1751,7 @@
   function bindAudio() {
     audio.addEventListener('play', () => {
       radioRetry = 0; wantPlay = true; S.playing = true;
+      if (shellAvailable()) DK.shellSetPlaying(true);   // 任务栏缩略图按钮切到「暂停」
       lastAudioTime = audio.currentTime || 0;
       // iOS 需在音频成为 Now Playing 后（每次 play）重注册，锁屏才会显示上一首 / 下一首
       updatePlaybackState('playing');
@@ -1755,7 +1759,9 @@
       renderNowPlaying(); syncRows();
     });
     audio.addEventListener('pause', () => {
-      S.playing = false; updatePlaybackState('paused'); renderNowPlaying(); syncRows();
+      S.playing = false; updatePlaybackState('paused');
+      if (shellAvailable()) DK.shellSetPlaying(false);   // 任务栏缩略图按钮切回「播放」
+      renderNowPlaying(); syncRows();
     });
     audio.addEventListener('timeupdate', () => {
       const t = audio.currentTime || 0;
@@ -2103,6 +2109,32 @@
     return `<div class="card-h"><h3>版本更新</h3><span class="tag">${tag}</span></div>
       <p class="desc">${desc}</p>
       <div class="dk-acts">${acts}</div>`;
+  }
+  /* ---------------- 桌面壳：关闭窗口拦截 / 托盘 ---------------- */
+  const SHELL_CLOSE_OPTS = [['ask', '每次询问'], ['tray', '最小化到托盘'], ['quit', '直接退出']];
+  function shellAvailable() { return !!(DK && DK.isDesktop && DK.shellState); }
+  function dkShellCardHTML() {
+    const cur = (S.shell && S.shell.closeAction) || 'ask';
+    return `<div class="card-h"><h3>关闭窗口时</h3><span class="tag">客户端</span></div>
+      <p class="desc">点窗口关闭按钮时怎么处理：「最小化到托盘」会隐藏窗口、音乐继续在后台播放，之后双击托盘图标或从托盘菜单的「显示主界面」恢复；「直接退出」会停止播放并结束程序。选「每次询问」时每次关闭都会弹窗，弹窗里可以勾选记住选择，之后也能在这里修改。</p>
+      <div class="theme-opts">${SHELL_CLOSE_OPTS.map(([id, label]) =>
+        `<button type="button" class="theme-opt ${cur === id ? 'on' : ''}" data-act="set-close-action" data-close-opt="${id}">${label}</button>`).join('')}</div>`;
+  }
+  function renderShellCard() {
+    const el = $('#dk-shell-card');
+    if (el) el.innerHTML = dkShellCardHTML();
+  }
+  async function refreshShellState() {
+    if (!shellAvailable()) return;
+    const st = await DK.shellState();
+    if (st && st.closeAction) { S.shell.closeAction = st.closeAction; renderShellCard(); }
+  }
+  function openShellCloseConfirm() {
+    if ($('#modal').classList.contains('show')) closeModal();
+    openModal('关闭窗口', `
+      <div class="form-msg" style="padding:6px 8px 4px">关闭窗口后，音乐可以继续在后台播放；也可以直接退出程序。</div>
+      <label class="shell-remember"><input type="checkbox" id="close-remember"><span>记住我的选择，下次不再询问（之后可在「设置 → 关闭窗口时」修改）</span></label>`,
+      `<button type="button" class="btn primary" data-act="close-tray">最小化到托盘</button><button type="button" class="btn danger" data-act="close-quit">退出程序</button>`);
   }
   let dkRanging = false;   // 正在拖上限滑块：期间后台完成缓存 / 检查更新时先不重写缓存卡片，避免打断拖动
   function renderDkCards() {
@@ -2882,6 +2914,44 @@
         });
         return true;
       }
+      case 'set-close-action': {
+        if (!shellAvailable()) return true;
+        const opt = el.dataset.closeOpt || 'ask';
+        const meta = SHELL_CLOSE_OPTS.find((x) => x[0] === opt);
+        DK.shellSetCloseAction(opt).then((st) => {
+          if (st && st.error) { toast('保存失败：' + st.error, 3600); return; }
+          S.shell.closeAction = (st && st.closeAction) || opt;
+          renderShellCard();
+          toast('关闭窗口时：' + (meta ? meta[1] : opt));
+        });
+        return true;
+      }
+      case 'close-tray': {
+        if (!DK || !DK.isDesktop) return true;
+        const remember = !!($('#close-remember') && $('#close-remember').checked);
+        closeModal();
+        (async () => {
+          if (remember) {
+            const st = await DK.shellSetCloseAction('tray');
+            if (st && !st.error) { S.shell.closeAction = 'tray'; renderShellCard(); }
+          }
+          DK.shellHide();
+        })();
+        return true;
+      }
+      case 'close-quit': {
+        if (!DK || !DK.isDesktop) return true;
+        const remember = !!($('#close-remember') && $('#close-remember').checked);
+        closeModal();
+        (async () => {
+          if (remember) {
+            const st = await DK.shellSetCloseAction('quit');
+            if (st && !st.error) S.shell.closeAction = 'quit';
+          }
+          DK.shellQuit();
+        })();
+        return true;
+      }
       case 'check-update': { if (UPD) dkCheckUpdate(true); return true; }
       case 'open-update': {
         if (UPD && S.dkUpdate && S.dkUpdate.url) UPD.openUrl(S.dkUpdate.url);
@@ -3484,6 +3554,16 @@
     bindAudio();
     bindEvents();
     bindMediaSession();
+    // 桌面壳：读取「关闭窗口时」偏好；接管托盘 / 任务栏缩略图按钮发来的控制与关闭确认
+    if (shellAvailable()) {
+      refreshShellState();
+      DK.on('shell://close-requested', () => openShellCloseConfirm());
+      DK.on('shell://action', (act) => {
+        if (act === 'prev') { wantPlay = true; prev(); }
+        else if (act === 'next') { wantPlay = true; next(); }
+        else if (act === 'playpause') togglePlay();
+      });
+    }
     restoreLx();
     window.MusicApp = {
       state: S, audio,

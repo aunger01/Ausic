@@ -4,15 +4,19 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+
+#[cfg(windows)]
+mod taskbar;
 
 const REPO: &str = "aunger01/Ausic";
 const RELEASES_PAGE: &str = "https://github.com/aunger01/Ausic/releases";
@@ -93,12 +97,189 @@ struct UpdateInfo {
     notes: String,
 }
 
+/// 桌面壳：关闭窗口行为（每次询问 / 最小化到托盘 / 直接退出）与托盘状态
+struct ShellState {
+    /// "ask" | "tray" | "quit"
+    close_action: Mutex<String>,
+    close_file: PathBuf,
+    /// 真正要退出时置位，让 CloseRequested 放行（托盘「退出」/ 设置里选直接退出）
+    quitting: AtomicBool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShellInfo {
+    close_action: String,
+    /// 是否带托盘（仅桌面壳）
+    tray: bool,
+}
+
 struct CacheState {
     dir: Mutex<PathBuf>,
     config_file: PathBuf,
     default_dir: PathBuf,
     index: Mutex<IndexFile>,
     http: reqwest::Client,
+}
+
+/* ---------------- 桌面壳：关闭拦截 / 托盘 / 任务栏缩略图按钮 ---------------- */
+
+const CLOSE_ACTIONS: [&str; 3] = ["ask", "tray", "quit"];
+
+fn read_close_action(file: &Path) -> String {
+    match fs::read_to_string(file).map(|s| s.trim().to_string()) {
+        Ok(s) if s == "tray" || s == "quit" => s,
+        _ => "ask".into(),
+    }
+}
+
+fn shell_info(state: &ShellState) -> ShellInfo {
+    ShellInfo {
+        close_action: state.close_action.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        tray: cfg!(desktop),
+    }
+}
+
+#[tauri::command]
+fn shell_state(state: State<'_, ShellState>) -> ShellInfo {
+    shell_info(&state)
+}
+
+/// 设置关闭窗口时的行为：ask = 每次弹窗询问；tray = 记住最小化到托盘；quit = 记住直接退出
+#[tauri::command]
+fn shell_set_close_action(state: State<'_, ShellState>, action: String) -> Result<ShellInfo, String> {
+    let act = action.as_str();
+    if !CLOSE_ACTIONS.contains(&act) {
+        return Err("未知的关闭方式".into());
+    }
+    if act == "ask" {
+        let _ = fs::remove_file(&state.close_file);
+    } else {
+        if let Some(p) = state.close_file.parent() {
+            fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        fs::write(&state.close_file, act.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    *state.close_action.lock().unwrap_or_else(|e| e.into_inner()) = act.to_string();
+    Ok(shell_info(&state))
+}
+
+/// 用户确认「最小化到托盘」：隐藏窗口，音乐继续在后台播放
+#[tauri::command]
+fn shell_hide_to_tray(app: AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        if let Some(w) = app.get_webview_window("main") {
+            w.hide().map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("仅桌面客户端支持最小化到托盘".into())
+    }
+}
+
+/// 真正退出：先放行关闭拦截，再结束事件循环
+#[tauri::command]
+fn shell_quit(app: AppHandle) {
+    #[cfg(desktop)]
+    {
+        app.state::<ShellState>().quitting.store(true, Ordering::SeqCst);
+    }
+    app.exit(0);
+}
+
+/// 前端播放状态变化时同步任务栏缩略图按钮图标（仅 Windows 有效）
+#[tauri::command]
+fn shell_set_playing(playing: bool) {
+    #[cfg(windows)]
+    taskbar::set_playing(playing);
+    #[cfg(not(windows))]
+    let _ = playing;
+}
+
+#[cfg(desktop)]
+fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg(desktop)]
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+    #[cfg(not(windows))]
+    use tauri::tray::MouseButtonState;
+    use tauri::Emitter;
+
+    let show = MenuItemBuilder::with_id("show", "显示主界面").build(app)?;
+    let prev = MenuItemBuilder::with_id("prev", "上一首").build(app)?;
+    let playpause = MenuItemBuilder::with_id("playpause", "播放 / 暂停").build(app)?;
+    let next = MenuItemBuilder::with_id("next", "下一首").build(app)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "退出 Ausic").build(app)?;
+    let menu = MenuBuilder::new(app)
+        .item(&show)
+        .item(&prev)
+        .item(&playpause)
+        .item(&next)
+        .item(&sep)
+        .item(&quit)
+        .build()?;
+
+    let mut builder = TrayIconBuilder::with_id("ausic-tray")
+        .menu(&menu)
+        .tooltip("Ausic")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_main_window(app),
+            "prev" => {
+                let _ = app.emit("shell://action", "prev");
+            }
+            "playpause" => {
+                let _ = app.emit("shell://action", "playpause");
+            }
+            "next" => {
+                let _ = app.emit("shell://action", "next");
+            }
+            "quit" => {
+                app.state::<ShellState>().quitting.store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            // Windows 双击托盘图标恢复主界面；macOS 等没有双击事件，左键单击即可恢复
+            #[cfg(windows)]
+            {
+                if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
+                    show_main_window(tray.app_handle());
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    show_main_window(tray.app_handle());
+                }
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    #[cfg(debug_assertions)]
+    eprintln!("[shell] tray ready");
+    Ok(())
 }
 
 fn dir_of(state: &CacheState) -> PathBuf {
@@ -943,11 +1124,11 @@ pub fn run() {
                 .app_cache_dir()
                 .map(|d| d.join("audio-cache"))
                 .unwrap_or_else(|_| std::env::temp_dir().join("ausic-audio-cache"));
-            let config_file = app
+            let config_dir = app
                 .path()
                 .app_config_dir()
-                .unwrap_or_else(|_| default_dir.clone())
-                .join(DIR_CONFIG_FILE);
+                .unwrap_or_else(|_| default_dir.clone());
+            let config_file = config_dir.join(DIR_CONFIG_FILE);
             let dir = read_custom_dir(&config_file).unwrap_or_else(|| default_dir.clone());
             let _ = fs::create_dir_all(&dir);
             let index = load_index(&dir);
@@ -964,7 +1145,52 @@ pub fn run() {
                 index: Mutex::new(index),
                 http,
             });
+            // 桌面壳：读取「关闭窗口时」偏好，并装好托盘与（Windows）任务栏缩略图按钮
+            let close_file = config_dir.join("close-action.txt");
+            let close_action = read_close_action(&close_file);
+            app.manage(ShellState {
+                close_action: Mutex::new(close_action),
+                close_file,
+                quitting: AtomicBool::new(false),
+            });
+            #[cfg(desktop)]
+            setup_tray(app)?;
+            #[cfg(windows)]
+            taskbar::setup(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() != "main" {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = app.state::<ShellState>();
+                if state.quitting.load(Ordering::SeqCst) {
+                    return; // 已确认退出：放行
+                }
+                let action = state.close_action.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                #[cfg(debug_assertions)]
+                eprintln!("[shell] CloseRequested action={}", action);
+                match action.as_str() {
+                    // 记住的选择：最小化到托盘（隐藏窗口继续播放）
+                    "tray" => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    // 记住的选择：直接退出
+                    "quit" => {
+                        state.quitting.store(true, Ordering::SeqCst);
+                        api.prevent_close();
+                        app.exit(0);
+                    }
+                    // 未设置：拦下关闭，交给前端弹二次确认（最小化到托盘 / 退出程序 / 记住选择）
+                    _ => {
+                        api.prevent_close();
+                        let _ = app.emit("shell://close-requested", ());
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             pick_files,
@@ -982,7 +1208,12 @@ pub fn run() {
             cache_set_dir,
             cache_export,
             check_update,
-            app_version
+            app_version,
+            shell_state,
+            shell_set_close_action,
+            shell_hide_to_tray,
+            shell_quit,
+            shell_set_playing
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ausic");

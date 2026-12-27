@@ -1230,6 +1230,10 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .dk-switch input:checked + .dk-switch-track::after{transform:translateX(16px)}
 .dk-switch input:focus-visible + .dk-switch-track{box-shadow:0 0 0 3px var(--accent-ring)}
 .dk-switch-label{min-width:3em}
+/* 关闭窗口确认弹窗：记住选择的勾选项 */
+.shell-remember{display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:10px;font-size:12.5px;line-height:1.5;color:var(--ink-2);cursor:pointer;user-select:none;-webkit-user-select:none}
+.shell-remember:hover{background:rgba(var(--ink-rgb),.04)}
+.shell-remember input{width:15px;height:15px;margin:2px 0 0;flex:0 0 auto;accent-color:var(--accent);cursor:pointer}
 /* 缓存上限滑块：范围按磁盘可用空间动态算（剩余的一半，封顶 128 GB） */
 .dk-limit{display:flex;flex-direction:column;gap:5px}
 .dk-limit-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px;color:var(--ink-2)}

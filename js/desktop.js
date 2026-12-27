@@ -75,6 +75,19 @@
     };
     api.cacheSetDir = (path) => invoke('cache_set_dir', { path: path || '' }).catch((e) => ({ error: String((e && e.message) || e) }));
     api.cacheExport = (keys, dir) => invoke('cache_export', { keys, dir }).catch((e) => ({ error: String((e && e.message) || e) }));
+    /* 桌面壳：关闭窗口拦截 / 托盘 / 任务栏缩略图按钮（后端发来 shell://close-requested 与 shell://action 事件） */
+    api.shellState = () => invoke('shell_state').catch(() => null);
+    api.shellSetCloseAction = (action) => invoke('shell_set_close_action', { action: String(action || 'ask') }).catch((e) => ({ error: String((e && e.message) || e) }));
+    api.shellHide = () => invoke('shell_hide_to_tray').catch(() => {});
+    api.shellQuit = () => invoke('shell_quit').catch(() => {});
+    api.shellSetPlaying = (playing) => { invoke('shell_set_playing', { playing: !!playing }).catch(() => {}); };
+    /* 监听壳事件：走 Tauri 原生事件通道（listen 默认 Any 目标），回调只收 payload */
+    api.on = (event, cb) => {
+      try {
+        const handler = TI.transformCallback((e) => { try { cb(e && e.payload); } catch (err) { console.warn('[shell] event ' + event, err); } });
+        return invoke('plugin:event|listen', { event, target: { kind: 'Any' }, handler }).catch(() => null);
+      } catch (e) { console.warn('[shell] listen ' + event, e); return Promise.resolve(null); }
+    };
   }
   window.AusicDesktop = api;
   window.AusicMobileUpdate = api;
