@@ -47,7 +47,7 @@
   document.documentElement.dataset.theme = 'auto';
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261227-33">
+<link rel="stylesheet" href="style.css?v=20261227-34">
 </head>
 <body>
 <div class="stage">
@@ -56,7 +56,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261227-33" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261227-34" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -235,17 +235,36 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261227-33"></script>
-<script src="js/providers.js?v=20261227-33"></script>
-<script src="js/lx.js?v=20261227-33"></script>
-<script src="js/radio.js?v=20261227-33"></script>
+<script src="js/store.js?v=20261227-34"></script>
+<script src="js/providers.js?v=20261227-34"></script>
+<script src="js/lx.js?v=20261227-34"></script>
+<script src="js/radio.js?v=20261227-34"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261227-33"></script>
-<script src="js/app.js?v=20261227-33"></script>
+<script src="js/desktop.js?v=20261227-34"></script>
+<script src="js/app.js?v=20261227-34"></script>
 <script>
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
-  }
+  (function () {
+    if (!('serviceWorker' in navigator)) return;
+    /* 客户端壳（Tauri）不走 Service Worker：壳已经内嵌了全部静态资源。
+       Windows 壳页面来源是 http://tauri.localhost，一旦注册过 SW，下次启动导航会被 SW 接管，
+       而 SW 里的 fetch 不经过 Tauri 的资产拦截、会真的连到 127.0.0.1:80（本机若有 nginx 等会显示成别的页面）。
+       这里在壳里只做清理：注销旧 SW、删掉旧缓存；网页端照常注册。 */
+    var inShell = !!(window.__TAURI_INTERNALS__ || window.__TAURI__);
+    if (inShell) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { try { r.unregister(); } catch (e) {} });
+      }).catch(function () {});
+      if (window.caches && caches.keys) {
+        caches.keys().then(function (ks) {
+          ks.forEach(function (k) { try { caches.delete(k); } catch (e) {} });
+        }).catch(function () {});
+      }
+      return;
+    }
+    if (location.protocol !== 'file:') {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+  })();
 </script>
 </body>
 </html>

@@ -910,8 +910,30 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// 清掉客户端壳旧版本遗留的 WebView2 Service Worker 存储（仅 Windows）。
+/// 路径与 Tauri 默认 WebView2 数据目录一致：`%LOCALAPPDATA%\<identifier>\EBWebView\Default\Service Worker`，
+/// 其中标识符须与 tauri.conf.json 的 `identifier` 保持一致。只删 SW / CacheStorage，不动 localStorage 等数据。
+#[cfg(windows)]
+fn purge_stale_service_worker() {
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let dir = PathBuf::from(local)
+            .join("com.aunger.ausic")
+            .join("EBWebView")
+            .join("Default")
+            .join("Service Worker");
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 早期版本在客户端壳里也注册过 Service Worker，WebView2 的旧配置会把页面导航交给 SW，
+    // 而 SW 的 fetch 绕过 Tauri 资产拦截、真连到 127.0.0.1:80（本机 80 端口若有 nginx 等服务就会显示成它的页面）。
+    // 现在壳里已不再注册 SW，这里在 WebView2 启动前清掉本应用的旧 SW 存储做自愈（只删缓存型数据，不动登录态/设置）。
+    #[cfg(windows)]
+    purge_stale_service_worker();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
