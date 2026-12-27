@@ -664,6 +664,7 @@
             `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>
         </div>
       </div>
+      ${DK ? `<div class="mod" id="dk-cache-card">${dkCacheCardHTML()}</div>` : ''}
       ${MU ? `<div class="mod" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
     </div></section>`;
   }
@@ -1499,7 +1500,7 @@
     if (my !== token) return;
     // 桌面客户端：离线缓存命中时直接用本地字节播放（即使在线直链已过期/断网）；未命中照常在线播并后台落盘
     let playUrl = stream.url;
-    if (cacheableStream(track, stream)) {
+    if (cacheableStream(track, stream) && dkCacheOn()) {
       const hit = await DK.cacheGet(track.key);
       if (my !== token) return;
       if (hit) {
@@ -1566,6 +1567,22 @@
     else loadLyric(track, my);
     renderLyric();
     let stream = takeStreamCache(track);   // 预取命中：完全同步，不中断手势 / 音频会话
+    if (!stream && DK && !track.radio && track.source !== 'local' && track.source !== 'link') {
+      // 客户端离线优先：仅在离线缓存总开关开启时生效——命中本地缓存直接播，跳过联网取直链，彻底断网也能听
+      if (!S.dkCache) S.dkCache = (await DK.cacheStats()) || S.dkCache;
+      if (my !== token) return;
+      const hit = dkCacheOn() ? await DK.cacheGet(track.key) : null;
+      if (my !== token) return;
+      if (hit) {
+        if (!S.dkCache) S.dkCache = await DK.cacheStats();
+        const ent = S.dkCache && Array.isArray(S.dkCache.entries)
+          ? S.dkCache.entries.find((e) => e.key === track.key) : null;
+        const prev = blobUrl;
+        blobUrl = URL.createObjectURL(new Blob([hit], { type: mimeOfExt(ent && ent.ext) }));
+        releaseBlobLater(prev);
+        stream = { url: blobUrl, via: 'cache', quality: '本地缓存', verified: true };
+      }
+    }
     if (!stream) {
       try { stream = await withTimeout(resolveStream(track), 25000, '取直链超时（25 秒，可能后台被系统冻结）'); }
       catch (e) { if (my === token) failCurrent(track, my, e); return; }
@@ -1971,6 +1988,10 @@
     const m = /\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(String(u || ''));
     return m ? (DK_AUDIO_MIME[m[1].toLowerCase()] || '') : '';
   }
+  function mimeOfExt(ext) {
+    const m = /^\.?([a-z0-9]{2,5})$/i.exec(String(ext || '').trim());
+    return m ? (DK_AUDIO_MIME[m[1].toLowerCase()] || '') : '';
+  }
   // 原生对话框只给路径：Rust 读回字节后包成 File，复用网页端原有导入流程（IndexedDB 存 File / 读时长 / 匹配歌词）
   async function filesFromPaths(paths) {
     const out = [];
@@ -1991,13 +2012,14 @@
   function cacheableStream(track, stream) {
     if (!DK || !track || !stream || !stream.url) return false;
     if (track.radio || track.source === 'local' || track.hls) return false;
-    if (stream.via === 'local') return false;
+    if (stream.via === 'local' || stream.via === 'cache') return false;
     if (!/^https?:\/\//i.test(stream.url)) return false;
     if (/\.m3u8(?:[?#]|$)/i.test(stream.url)) return false;
     return true;
   }
   function dkCachePut(track, url) {
     if (!DK || !track || !url) return;
+    if (!dkCacheOn()) return;   // 离线缓存总开关关闭时不落盘
     DK.cachePut(track.key, url, track.title || '', track.artist || '').then((st) => {
       if (!st) return;
       S.dkCache = st;
@@ -2011,8 +2033,20 @@
     if (n < 1073741824) return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
     return (n / 1073741824).toFixed(2) + ' GB';
   }
-  const DK_CACHE_LIMITS = [1, 2, 4, 8];
   const DK_GB = 1073741824;
+  /* 缓存上限不写死档位：按缓存目录所在磁盘的剩余空间动态给范围（最多取剩余的一半，封顶 128 GB） */
+  const DK_LIMIT_MIN_GB = 1;
+  const DK_LIMIT_CAP_GB = 128;
+  function dkLimitRange(st) {
+    const freeGB = st && st.free ? st.free / DK_GB : 0;
+    const maxGB = Math.max(DK_LIMIT_MIN_GB, Math.min(DK_LIMIT_CAP_GB, Math.floor(freeGB > 0 ? freeGB / 2 : 32)));
+    const curGB = st ? Math.max(DK_LIMIT_MIN_GB, Math.min(maxGB, Math.round(st.limit / DK_GB))) : 2;
+    return { minGB: DK_LIMIT_MIN_GB, maxGB, curGB };
+  }
+  /* 离线缓存总开关（默认关闭）：关闭时不读不写缓存，已有缓存保留可管理 / 导出 */
+  function dkCacheOn() {
+    return !!(DK && S.dkCache && S.dkCache.enabled);
+  }
   function dkAgo(sec) {
     const d = Math.max(0, Math.floor(Date.now() / 1000) - (Number(sec) || 0));
     if (d < 60) return '刚刚';
@@ -2022,12 +2056,29 @@
   }
   function dkCacheCardHTML() {
     const st = S.dkCache;
-    const tag = st ? `${st.count} 首 · ${fmtBytes(st.bytes)}` : '读取中…';
-    const lim = st ? st.limit : 2 * DK_GB;
-    return `<div class="card-h"><h3>离线缓存</h3><span class="tag">${esc(tag)}</span></div>
-      <p class="desc">播放过的在线歌曲会在本机留一份，下次直接读本地、断网也能听；本地导入与电台直播流不占缓存。超出上限时自动清理最久没听的歌曲。</p>
-      <div class="dk-opts">${DK_CACHE_LIMITS.map((gb) =>
-        `<button type="button" class="theme-opt ${Math.abs(lim - gb * DK_GB) < DK_GB / 2 ? 'on' : ''}" data-act="cache-limit" data-gb="${gb}">${gb} GB</button>`).join('')}</div>
+    const on = !!(st && st.enabled);
+    const tag = st ? (on ? `${st.count} 首 · ${fmtBytes(st.bytes)}` : '已关闭') : '读取中…';
+    const isDesk = !!(DK && DK.isDesktop);
+    const free = st && st.free ? fmtBytes(st.free) : '';
+    const tight = st && st.free && st.free < st.limit ? '（可用空间小于上限，实际按磁盘剩余兜底）' : '';
+    const isDefault = !st || !st.defaultDir || st.dir === st.defaultDir;
+    const rg = dkLimitRange(st);
+    const over = !!(st && st.limit > rg.maxGB * DK_GB);
+    const desc = on
+      ? `播放过的在线歌曲会在本机留一份，下次直接读本地、断网也能听；本地导入与电台直播流不占缓存。超出上限时自动清理最久没听的歌曲；关闭后不再缓存新歌，已缓存的仍可管理。${free ? `目录所在磁盘剩余 <b>${esc(free)}</b>${tight ? ` <span class="dk-warn">${esc(tight.replace(/[（）]/g, ''))}</span>` : ''}` : ''}`
+      : `默认关闭，不会缓存任何歌曲。开启后，播放过的在线歌曲会在本机留一份，下次直接读本地、断网也能听；本地导入与电台直播流不占缓存。${st && st.count ? `已有 <b>${st.count}</b> 首缓存（${fmtBytes(st.bytes)}）保留在本地，可随时启用、管理或导出。` : ''}${free ? `目录所在磁盘剩余 <b>${esc(free)}</b>` : ''}`;
+    return `<div class="card-h"><h3>离线缓存</h3><span class="tag">${esc(tag)}</span><label class="dk-switch"><input type="checkbox" id="dk-cache-enabled" role="switch"${on ? ' checked' : ''}><span class="dk-switch-track" aria-hidden="true"></span><span class="dk-switch-label">${on ? '已开启' : '已关闭'}</span></label></div>
+      <p class="desc">${desc}</p>
+      ${st ? `<div class="dk-limit">
+        <div class="dk-limit-head"><span>缓存上限</span><b id="dk-limit-val">${fmtBytes(st.limit)}</b></div>
+        <input type="range" id="dk-limit-range" class="dk-range" min="${rg.minGB}" max="${rg.maxGB}" step="1" value="${rg.curGB}" aria-label="缓存上限（GB）"${on ? '' : ' disabled'}>
+        <div class="dk-limit-foot"><span>最少 ${rg.minGB} GB</span><span>最多 ${rg.maxGB} GB（按磁盘剩余的一半，封顶 ${DK_LIMIT_CAP_GB} GB）</span></div>
+        ${over ? `<span class="dk-warn">当前上限 ${fmtBytes(st.limit)} 已超出磁盘可用空间的一半，建议调低</span>` : ''}
+      </div>` : ''}
+      ${st ? `<div class="dk-dir"><span class="dk-dir-label">存放位置</span><span class="dk-dir-path" title="${escAttr(st.dir || '')}">${esc(st.dir || '—')}</span>${isDesk ? `<div class="dk-acts">
+          <button type="button" class="btn ghost sm" data-act="cache-dir-change">${I.folder}<span>更改目录</span></button>
+          <button type="button" class="btn ghost sm" data-act="cache-dir-reset"${isDefault ? ' disabled' : ''}><span>恢复默认</span></button>
+        </div>` : ''}</div>` : ''}
       <div class="dk-acts">
         <button type="button" class="btn ghost" data-act="cache-manage"${st && st.count ? '' : ' disabled'}>${I.list}<span>管理缓存</span></button>
         <button type="button" class="btn ghost" data-act="cache-clear"${st && st.count ? '' : ' disabled'}>${I.trash}<span>清空缓存</span></button>
@@ -2053,10 +2104,11 @@
       <p class="desc">${desc}</p>
       <div class="dk-acts">${acts}</div>`;
   }
+  let dkRanging = false;   // 正在拖上限滑块：期间后台完成缓存 / 检查更新时先不重写缓存卡片，避免打断拖动
   function renderDkCards() {
     if (!UPD) return;
     const cc = $('#dk-cache-card');
-    if (cc && DK) cc.innerHTML = dkCacheCardHTML();
+    if (cc && DK && !dkRanging) cc.innerHTML = dkCacheCardHTML();
     const uc = $('#dk-update-card');
     if (uc) uc.innerHTML = dkUpdateCardHTML();
   }
@@ -2087,19 +2139,55 @@
     }
     renderDkCards();
   }
+  const cacheSel = new Set();
+  function cacheRowHTML(e) {
+    const on = cacheSel.has(e.key);
+    return `<div class="dk-cache-row selectable${on ? ' selected' : ''}" data-key="${escAttr(e.key)}">
+      <button type="button" class="row-check${on ? ' on' : ''}" data-act="cache-check" role="checkbox" aria-checked="${on ? 'true' : 'false'}" aria-label="选择 ${escAttr(e.title || e.key)}">${on ? I.check : ''}</button>
+      <span class="dk-cache-main"><b>${esc(e.title || e.key)}</b><small>${esc(e.artist || '未知歌手')} · ${fmtBytes(e.size)} · ${esc(dkAgo(e.used))}</small></span>
+      <button type="button" class="icon-btn" data-act="cache-del" data-key="${escAttr(e.key)}" title="删除这首缓存" aria-label="删除这首缓存">${I.trash}</button>
+    </div>`;
+  }
+  function cacheSelBarHTML() {
+    const st = S.dkCache;
+    const total = st ? st.entries.length : 0;
+    const n = cacheSel.size;
+    const all = total > 0 && n === total;
+    const isDesk = !!(DK && DK.isDesktop);
+    return `<button type="button" class="sel-all${all ? ' on' : ''}" data-act="cache-sel-all" role="checkbox" aria-checked="${all ? 'true' : 'false'}" aria-label="全选缓存歌曲"><span class="sel-box">${all ? I.check : ''}</span><span>${all ? '取消全选' : '全选'}</span></button>
+      <span class="sel-count">${n ? '已选 ' + n + ' 首' : (isDesk ? '勾选歌曲后可批量导出 / 删除' : '勾选歌曲后可批量删除')}</span>
+      <div class="sel-acts"${n ? '' : ' hidden'}>
+        ${isDesk ? `<button type="button" class="btn sm primary" data-act="cache-export">${I.download}<span>导出所选</span></button>` : ''}
+        <button type="button" class="btn sm ghost" data-act="cache-del-sel">${I.trash}<span>删除所选</span></button>
+        <button type="button" class="btn sm ghost" data-act="cache-sel-clear">取消选择</button>
+      </div>`;
+  }
   function openCacheModal() {
     const st = S.dkCache;
     if (!st) { refreshDkSettings(); toast('缓存信息还在读取，稍等一下'); return; }
     if (!st.count) { toast('还没有缓存的歌曲'); return; }
-    const rows = st.entries.map((e) => `<div class="dk-cache-row">
-      <span class="dk-cache-main"><b>${esc(e.title || e.key)}</b><small>${esc(e.artist || '未知歌手')} · ${fmtBytes(e.size)} · ${esc(dkAgo(e.used))}</small></span>
-      <button type="button" class="icon-btn" data-act="cache-del" data-key="${escAttr(e.key)}" title="删除这首缓存" aria-label="删除这首缓存">${I.trash}</button>
-    </div>`).join('');
+    [].slice.call(cacheSel).forEach((k) => { if (!st.entries.some((e) => e.key === k)) cacheSel.delete(k); });
+    const rows = st.entries.map(cacheRowHTML).join('');
+    const free = st.free ? ` · 磁盘剩余 ${fmtBytes(st.free)}` : '';
     openModal('离线缓存', `
       <div class="export-card">
-        <p class="export-tip">共 <b>${st.count}</b> 首 · 占用 <b>${fmtBytes(st.bytes)}</b>，上限 ${fmtBytes(st.limit)}<br><small>存放位置：${esc(st.dir || '—')}</small></p>
+        <p class="export-tip">共 <b>${st.count}</b> 首 · 占用 <b>${fmtBytes(st.bytes)}</b>，上限 ${fmtBytes(st.limit)}${free}<br><small>存放位置：${esc(st.dir || '—')}</small></p>
+        <div class="selbar" id="cache-selbar">${cacheSelBarHTML()}</div>
         <div class="dk-cache-list">${rows}</div>
       </div>`, '');
+  }
+  function syncCacheSelUI() {
+    const bar = $('#cache-selbar');
+    if (bar) bar.innerHTML = cacheSelBarHTML();
+    $$('.dk-cache-row.selectable').forEach((row) => {
+      const on = cacheSel.has(row.dataset.key);
+      row.classList.toggle('selected', on);
+      const box = row.querySelector('.row-check');
+      if (!box) return;
+      box.classList.toggle('on', on);
+      box.setAttribute('aria-checked', on ? 'true' : 'false');
+      box.innerHTML = on ? I.check : '';
+    });
   }
 
   /* ============================================================
@@ -2680,17 +2768,7 @@
         }
         $('#dir-input').click(); return true;
       }
-      /* ---- 桌面客户端：离线缓存 / 版本更新（网页端 DK 为 null，这些按钮根本不会渲染） ---- */
-      case 'cache-limit': {
-        if (!DK) return true;
-        const gb = +el.dataset.gb || 2;
-        DK.cacheSetLimit(Math.round(gb * DK_GB)).then((st) => {
-          if (!st) return;
-          S.dkCache = st; renderDkCards();
-          toast('缓存上限已设为 ' + gb + ' GB');
-        });
-        return true;
-      }
+      /* ---- 客户端：离线缓存 / 版本更新（网页端 DK 为 null，这些按钮根本不会渲染） ---- */
       case 'cache-clear': {
         if (!DK) return true;
         const st = S.dkCache;
@@ -2704,10 +2782,99 @@
         return true;
       }
       case 'cache-manage': { if (DK) openCacheModal(); return true; }
+      case 'cache-check': {
+        if (!DK) return true;
+        if (e) e.stopPropagation();
+        const row = el.closest('.dk-cache-row');
+        const key = row && row.dataset.key;
+        if (!key) return true;
+        if (cacheSel.has(key)) cacheSel.delete(key); else cacheSel.add(key);
+        syncCacheSelUI();
+        return true;
+      }
+      case 'cache-sel-all': {
+        if (!DK || !S.dkCache) return true;
+        const entries = S.dkCache.entries || [];
+        const all = entries.length > 0 && cacheSel.size === entries.length;
+        if (all) cacheSel.clear(); else entries.forEach((x) => cacheSel.add(x.key));
+        syncCacheSelUI();
+        return true;
+      }
+      case 'cache-sel-clear': { cacheSel.clear(); syncCacheSelUI(); return true; }
+      case 'cache-del-sel': {
+        if (!DK || !cacheSel.size) return true;
+        const keys = Array.from(cacheSel);
+        if (!confirm('删除选中的 ' + keys.length + ' 首缓存？之后再听会重新下载。')) return true;
+        (async () => {
+          let st = S.dkCache;
+          for (const k of keys) {
+            const ns = await DK.cacheRemove(k);
+            if (ns) st = ns;
+          }
+          cacheSel.clear();
+          if (st) { S.dkCache = st; renderDkCards(); }
+          if (st && st.count) openCacheModal(); else { closeModal(); toast('离线缓存已清空'); }
+        })();
+        return true;
+      }
+      case 'cache-export': {
+        if (!DK || !DK.isDesktop || !cacheSel.size) return true;
+        const keys = Array.from(cacheSel);
+        (async () => {
+          const dir = await DK.pickDir();
+          if (!dir) return;
+          toast('正在导出 ' + keys.length + ' 首到所选文件夹…', 2400);
+          const r = await DK.cacheExport(keys, dir);
+          if (r && r.error) { toast('导出失败：' + r.error, 4200); return; }
+          const n = Array.isArray(r) ? r.length : 0;
+          if (n) { cacheSel.clear(); syncCacheSelUI(); }
+          toast(n ? `已导出 ${n} 首到 ${dir}` : '没有可导出的歌曲', 3800);
+        })();
+        return true;
+      }
+      case 'cache-dir-change': {
+        if (!DK || !DK.isDesktop) return true;
+        (async () => {
+          const dir = await DK.pickDir();
+          if (!dir) return;
+          const st = S.dkCache;
+          if (st && st.dir === dir) { toast('已经是当前缓存目录'); return; }
+          const tip = st && st.count
+            ? `已缓存的 ${st.count} 首（${fmtBytes(st.bytes)}）会先复制到新目录并校验，完成后才清理旧目录。\n\n新目录：${dir}\n\n继续吗？`
+            : `把离线缓存目录改为：\n${dir}\n\n继续吗？`;
+          if (!confirm(tip)) return;
+          toast('正在迁移缓存，请稍候…', 2800);
+          const r = await DK.cacheSetDir(dir);
+          if (r && r.error) { toast('切换失败：' + r.error, 4600); return; }
+          if (r) {
+            S.dkCache = r; renderDkCards();
+            toast('缓存目录已切换' + (r.count ? `，已迁移 ${r.count} 首` : ''), 3400);
+          }
+        })();
+        return true;
+      }
+      case 'cache-dir-reset': {
+        if (!DK || !DK.isDesktop) return true;
+        const cur = S.dkCache;
+        if (cur && cur.defaultDir && cur.dir === cur.defaultDir) { toast('已经是默认目录'); return true; }
+        (async () => {
+          const tip = cur && cur.count
+            ? `已缓存的 ${cur.count} 首（${fmtBytes(cur.bytes)}）会先复制回默认目录并校验，完成后才清理旧目录。\n\n默认目录：${cur.defaultDir || '默认位置'}\n\n继续吗？`
+            : '恢复默认缓存目录？';
+          if (!confirm(tip)) return true;
+          toast('正在迁移缓存，请稍候…', 2800);
+          const r = await DK.cacheSetDir('');
+          if (r && r.error) { toast('恢复失败：' + r.error, 4600); return true; }
+          if (r) { S.dkCache = r; renderDkCards(); toast('已恢复默认缓存目录', 3200); }
+          return true;
+        })();
+        return true;
+      }
       case 'cache-del': {
         if (!DK) return true;
         const key = el.dataset.key || '';
         if (!key) return true;
+        cacheSel.delete(key);
         DK.cacheRemove(key).then((st) => {
           if (!st) return;
           S.dkCache = st; renderDkCards();
@@ -3138,12 +3305,41 @@
     $('#dir-input').addEventListener('change', (e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; importFiles(fs); });
     $('#lx-input').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) addLxFromFile(f); });
     document.addEventListener('change', (e) => {
-      if (e.target && e.target.id === 'pref-auto-rescue') {
+      const tid = e.target && e.target.id;
+      if (tid === 'pref-auto-rescue') {
         S.prefs.autoRescue = !!e.target.checked;
         ls.set('prefs', S.prefs);
         toast(S.prefs.autoRescue ? '已开启：拿不到直链会自动换平台同款' : '已关闭：拿不到直链只提示失败，不自动换平台');
       }
+      /* 离线缓存总开关（默认关闭） */
+      if (tid === 'dk-cache-enabled' && DK) {
+        const on = !!e.target.checked;
+        DK.cacheSetEnabled(on).then((st) => {
+          if (!st) { renderDkCards(); return; }
+          S.dkCache = st; renderDkCards();
+          toast(on ? '已开启离线缓存：播放时会自动缓存到本机' : '已关闭离线缓存：不再缓存新歌，已有缓存保留');
+        });
+      }
+      /* 上限滑块：松手（change）才提交给后端 */
+      if (tid === 'dk-limit-range' && DK) {
+        dkRanging = false;
+        const gb = Math.max(1, Math.round(+e.target.value || 1));
+        DK.cacheSetLimit(gb * DK_GB).then((st) => {
+          if (!st) return;
+          S.dkCache = st; renderDkCards();
+          toast('缓存上限已设为 ' + gb + ' GB');
+        });
+      }
     });
+    /* 拖动上限滑块时只实时更新数值显示，不打扰后端；拖动中屏蔽卡片重渲染 */
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'dk-limit-range') {
+        dkRanging = true;
+        const v = $('#dk-limit-val');
+        if (v) v.textContent = Math.max(1, Math.round(+e.target.value || 1)) + ' GB';
+      }
+    });
+    window.addEventListener('blur', () => { dkRanging = false; });
     /* ---- 窗口跨过窄屏 / 桌面断点时，视图与导航跟着切 ---- */
     let lastWide = isWide();
     window.addEventListener('resize', () => {
@@ -3302,6 +3498,7 @@
     if (UPD) {
       UPD.init().then(() => {
         renderDkCards();
+        if (DK) refreshDkSettings();   // 拉一次缓存总开关 / 上限，播放链路才知是否启用缓存
         setTimeout(() => { if (UPD.version) dkCheckUpdate(false); }, 3000);
       });
     }

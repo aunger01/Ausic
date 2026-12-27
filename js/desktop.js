@@ -1,8 +1,8 @@
 /* desktop.js — Tauri 客户端桥接层
  * 纯网页 / 内嵌 Aunger OS 时 window.__TAURI_INTERNALS__ 不存在：AusicDesktop 与 AusicMobileUpdate 均为 null，
  * 所有客户端增强都不会启用，网页端行为与之前完全一致。
- * Android / iOS 壳里走原有响应式移动端布局、文件选择用系统自带文件选择器，不启用桌面专属的缓存落盘与原生对话框，
- * 但提供精简桥 AusicMobileUpdate（版本更新检测 / 打开下载页），让手机端设置里也有「版本更新」入口。 */
+ * Android / iOS 壳走响应式移动端布局、文件选择用系统自带选择器；离线缓存与桌面共用同一套 Rust 落盘，
+ * 但不启用桌面专属的原生文件/目录对话框与自定义缓存目录（移动端缓存固定在 App 内部目录）。 */
 (function () {
   'use strict';
   const TI = window.__TAURI_INTERNALS__;
@@ -12,27 +12,6 @@
     window.AusicDesktop = null; window.AusicMobileUpdate = null; return;
   }
   const invoke = (cmd, args) => TI.invoke(cmd, args || {});
-  if (isMobileShell) {
-    const mob = {
-      isMobile: true,
-      version: '',
-      /* 更新检测：成功返回 { current, latest, hasUpdate, url, notes }；失败返回 { error } */
-      checkUpdate() {
-        return invoke('check_update').catch((e) => ({ error: String((e && e.message) || e || '检查更新失败') }));
-      },
-      openUrl(url) {
-        if (!url) return;
-        invoke('open_url', { url }).catch((e) => { console.warn('[mobile] open_url', e); });
-      },
-      async init() {
-        try { mob.version = String((await invoke('app_version')) || ''); } catch (e) { mob.version = ''; }
-        return mob;
-      },
-    };
-    window.AusicDesktop = null;
-    window.AusicMobileUpdate = mob;
-    return;
-  }
   const toBytes = (r) => {
     if (!r) return null;
     if (r instanceof ArrayBuffer) return new Uint8Array(r);
@@ -40,34 +19,22 @@
     if (Array.isArray(r)) return new Uint8Array(r);
     return null;
   };
+  /* 桌面与手机壳共用的桥：离线缓存、版本更新、打开外链 */
   const api = {
-    isDesktop: true,
+    isDesktop: !isMobileShell,
+    isMobile: isMobileShell,
     version: '',
     invoke,
-    /* 原生文件 / 文件夹对话框：返回本机绝对路径数组（取消时为空数组） */
-    async pickFiles(kind, multiple) {
-      try { return (await invoke('pick_files', { kind: kind || 'audio', multiple: multiple !== false })) || []; }
-      catch (e) { console.warn('[desktop] pick_files', e); return []; }
-    },
-    async pickFolder() {
-      try { return (await invoke('pick_folder')) || []; }
-      catch (e) { console.warn('[desktop] pick_folder', e); return []; }
-    },
-    async readFile(path) {
-      const bytes = toBytes(await invoke('read_file_bytes', { path }));
-      if (!bytes) throw new Error('读取文件失败');
-      return bytes;
-    },
     openUrl(url) {
       if (!url) return;
-      invoke('open_url', { url }).catch((e) => { console.warn('[desktop] open_url', e); });
+      invoke('open_url', { url }).catch((e) => { console.warn('[client] open_url', e); });
     },
     /* 离线缓存：命中返回 Uint8Array，未命中返回 null */
     async cacheGet(key) {
       try {
         const bytes = toBytes(await invoke('cache_get', { key }));
         return bytes && bytes.byteLength ? bytes : null;
-      } catch (e) { console.warn('[desktop] cache_get', e); return null; }
+      } catch (e) { console.warn('[client] cache_get', e); return null; }
     },
     /* 后台落盘：返回最新缓存统计；失败静默（不影响在线播放） */
     cachePut(key, url, title, artist) {
@@ -77,6 +44,7 @@
     cacheRemove(key) { return invoke('cache_remove', { key }).catch(() => null); },
     cacheClear() { return invoke('cache_clear').catch(() => null); },
     cacheSetLimit(limit) { return invoke('cache_set_limit', { limit }).catch(() => null); },
+    cacheSetEnabled(enabled) { return invoke('cache_set_enabled', { enabled: !!enabled }).catch(() => null); },
     /* 更新检测：成功返回 { current, latest, hasUpdate, url, notes }；失败返回 { error } */
     checkUpdate() {
       return invoke('check_update').catch((e) => ({ error: String((e && e.message) || e || '检查更新失败') }));
@@ -86,6 +54,28 @@
       return api;
     },
   };
+  if (!isMobileShell) {
+    /* 原生文件 / 文件夹对话框与自定义缓存目录：仅桌面客户端 */
+    api.pickFiles = async (kind, multiple) => {
+      try { return (await invoke('pick_files', { kind: kind || 'audio', multiple: multiple !== false })) || []; }
+      catch (e) { console.warn('[desktop] pick_files', e); return []; }
+    };
+    api.pickFolder = async () => {
+      try { return (await invoke('pick_folder')) || []; }
+      catch (e) { console.warn('[desktop] pick_folder', e); return []; }
+    };
+    api.readFile = async (path) => {
+      const bytes = toBytes(await invoke('read_file_bytes', { path }));
+      if (!bytes) throw new Error('读取文件失败');
+      return bytes;
+    };
+    api.pickDir = async () => {
+      try { return (await invoke('pick_dir')) || null; }
+      catch (e) { console.warn('[desktop] pick_dir', e); return null; }
+    };
+    api.cacheSetDir = (path) => invoke('cache_set_dir', { path: path || '' }).catch((e) => ({ error: String((e && e.message) || e) }));
+    api.cacheExport = (keys, dir) => invoke('cache_export', { keys, dir }).catch((e) => ({ error: String((e && e.message) || e) }));
+  }
   window.AusicDesktop = api;
-  window.AusicMobileUpdate = null;
+  window.AusicMobileUpdate = api;
 })();

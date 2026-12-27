@@ -16,7 +16,11 @@ const REPO: &str = "aunger01/Ausic";
 const RELEASES_PAGE: &str = "https://github.com/aunger01/Ausic/releases";
 const DEFAULT_LIMIT: u64 = 2 * 1024 * 1024 * 1024; // 默认缓存上限 2 GB
 const MIN_LIMIT: u64 = 128 * 1024 * 1024;
+/// 缓存上限封顶 128 GB：上限是预算，不能任由大磁盘把缓存放到让用户吃一惊
+const MAX_LIMIT: u64 = 128 * 1024 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 120 * 1024 * 1024; // 单曲超过 120 MB 不缓存
+const FREE_RESERVE: u64 = 256 * 1024 * 1024; // 缓存所在磁盘至少保留的余量，低于此值不再写入
+const DIR_CONFIG_FILE: &str = "cache-dir.txt";
 const MEDIA_EXTS: [&str; 15] = [
     "mp3", "flac", "m4a", "wav", "ogg", "oga", "aac", "opus", "wma", "ape", "aiff", "aif",
     "lrc", "txt", "mp4",
@@ -40,6 +44,9 @@ struct CacheEntry {
     added: u64,
     #[serde(default)]
     used: u64,
+    /// 原音频真实格式后缀（老缓存为空，导出时按文件头嗅探）
+    #[serde(default)]
+    ext: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,6 +54,9 @@ struct CacheEntry {
 struct IndexFile {
     #[serde(default = "default_limit")]
     limit: u64,
+    /// 离线缓存总开关：默认关闭（老 index.json 没有此字段也按关闭处理）
+    #[serde(default)]
+    enabled: bool,
     #[serde(default)]
     entries: HashMap<String, CacheEntry>,
 }
@@ -57,7 +67,12 @@ struct CacheStats {
     count: usize,
     bytes: u64,
     limit: u64,
+    /// 离线缓存总开关当前状态
+    enabled: bool,
     dir: String,
+    default_dir: String,
+    /// 缓存目录所在磁盘的可用空间（字节，查不到为 0）
+    free: u64,
     entries: Vec<CacheEntry>,
 }
 
@@ -72,9 +87,41 @@ struct UpdateInfo {
 }
 
 struct CacheState {
-    dir: PathBuf,
+    dir: Mutex<PathBuf>,
+    config_file: PathBuf,
+    default_dir: PathBuf,
     index: Mutex<IndexFile>,
     http: reqwest::Client,
+}
+
+fn dir_of(state: &CacheState) -> PathBuf {
+    state.dir.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn read_custom_dir(config_file: &Path) -> Option<PathBuf> {
+    let s = fs::read_to_string(config_file).ok()?;
+    let s = s.trim().trim_matches('"').trim_matches('\'');
+    if s.is_empty() {
+        return None;
+    }
+    let p = PathBuf::from(s);
+    if p.is_absolute() {
+        Some(p)
+    } else {
+        None
+    }
+}
+
+fn write_custom_dir(config_file: &Path, dir: Option<&Path>) -> Result<(), String> {
+    if let Some(d) = dir {
+        if let Some(parent) = config_file.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(config_file, d.to_string_lossy().as_bytes()).map_err(|e| e.to_string())
+    } else {
+        let _ = fs::remove_file(config_file);
+        Ok(())
+    }
 }
 
 fn now_secs() -> u64 {
@@ -82,6 +129,66 @@ fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// 嗅探音频真实格式：先看文件头，再看 Content-Type，最后看 URL 后缀；判不出回退 aud
+fn detect_ext(bytes: &[u8], url: &str, content_type: &str) -> String {
+    if bytes.starts_with(b"ID3")
+        || (bytes.len() > 1 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0 && (bytes[1] & 0x06) != 0x00)
+    {
+        return "mp3".into();
+    }
+    if bytes.starts_with(b"fLaC") { return "flac".into(); }
+    if bytes.starts_with(b"OggS") { return "ogg".into(); }
+    if bytes.len() > 11 && &bytes[4..8] == b"ftyp" { return "m4a".into(); }
+    if bytes.len() > 11 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WAVE" { return "wav".into(); }
+    if bytes.len() > 1 && bytes[0] == 0xFF && (bytes[1] & 0xF6) == 0xF0 { return "aac".into(); }
+    if bytes.starts_with(b"MAC ") { return "ape".into(); }
+    let ct = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let from_ct = match ct.as_str() {
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/flac" | "application/x-flac" => "flac",
+        "audio/mp4" | "audio/x-m4a" => "m4a",
+        "audio/ogg" => "ogg",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "audio/aac" => "aac",
+        _ => "",
+    };
+    if !from_ct.is_empty() {
+        return from_ct.into();
+    }
+    let path = url.split('?').next().unwrap_or(url).split('#').next().unwrap_or(url);
+    if let Some(ext) = path.rsplit('/').next().and_then(|s| s.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase()) {
+        if ext.len() >= 2 && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric())
+            && MEDIA_EXTS.contains(&ext.as_str()) && ext != "lrc" && ext != "txt"
+        {
+            return ext;
+        }
+    }
+    "aud".into()
+}
+
+/// 清洗导出文件名：去掉 Windows 非法字符、控制字符、保留名与过长片段
+fn safe_name(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\r' | '\n' => '_',
+            c if (c as u32) < 32 => '_',
+            c => c,
+        })
+        .take(80)
+        .collect();
+    out = out.trim().trim_matches('.').to_string();
+    let upper = out.to_ascii_uppercase();
+    if matches!(upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5"
+        | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4"
+        | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+    {
+        out.insert(0, '_');
+    }
+    if out.is_empty() { "未命名".into() } else { out }
 }
 
 /// FNV-1a 64 位：把曲目 key 映射成安全的缓存文件名（不引入额外依赖，跨版本稳定）
@@ -104,6 +211,7 @@ fn load_index(dir: &Path) -> IndexFile {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| IndexFile {
             limit: DEFAULT_LIMIT,
+            enabled: false,
             entries: HashMap::new(),
         });
     if idx.limit < MIN_LIMIT {
@@ -153,11 +261,15 @@ fn build_stats(state: &CacheState) -> CacheStats {
     let idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
     let mut entries: Vec<CacheEntry> = idx.entries.values().cloned().collect();
     entries.sort_by(|a, b| b.used.cmp(&a.used).then_with(|| a.key.cmp(&b.key)));
+    let dir_path = dir_of(state);
     CacheStats {
         count: entries.len(),
         bytes: entries.iter().map(|e| e.size).sum(),
         limit: idx.limit,
-        dir: state.dir.to_string_lossy().to_string(),
+        enabled: idx.enabled,
+        dir: dir_path.to_string_lossy().to_string(),
+        default_dir: state.default_dir.to_string_lossy().to_string(),
+        free: fs2::available_space(&dir_path).unwrap_or(0),
         entries,
     }
 }
@@ -166,7 +278,7 @@ fn has_valid_entry(state: &CacheState, key: &str) -> bool {
     let idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
     idx.entries
         .get(key)
-        .map(|e| state.dir.join(&e.file).is_file())
+        .map(|e| dir_of(state).join(&e.file).is_file())
         .unwrap_or(false)
 }
 
@@ -280,6 +392,29 @@ async fn pick_folder(_app: AppHandle) -> Result<Vec<String>, String> {
     Err("仅桌面客户端支持原生文件夹对话框".into())
 }
 
+/// 通用「选一个目录」：供缓存目录自定义与批量导出目标使用，不扫描目录内容
+#[cfg(desktop)]
+#[tauri::command]
+async fn pick_dir(app: AppHandle) -> Result<Option<String>, String> {
+    let handle = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        handle.dialog().file().blocking_pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(fp) = picked else {
+        return Ok(None);
+    };
+    let dir = fp.into_path().map_err(|e| e.to_string())?;
+    Ok(Some(dir.to_string_lossy().to_string()))
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn pick_dir(_app: AppHandle) -> Result<Option<String>, String> {
+    Err("仅桌面客户端支持原生文件夹对话框".into())
+}
+
 #[tauri::command]
 fn read_file_bytes(path: String) -> Result<tauri::ipc::Response, String> {
     let bytes = fs::read(&path).map_err(|e| format!("读取失败：{}", e))?;
@@ -313,23 +448,23 @@ fn cache_get(state: State<'_, CacheState>, key: String) -> Result<tauri::ipc::Re
     let Some(file) = file else {
         return Ok(tauri::ipc::Response::new(Vec::new()));
     };
-    match fs::read(state.dir.join(&file)) {
+    match fs::read(dir_of(state).join(&file)) {
         Ok(bytes) if !bytes.is_empty() => {
             {
                 let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(e) = idx.entries.get_mut(&key) {
                     e.used = now_secs();
                 }
-                save_index(&state.dir, &idx);
+                save_index(&dir_of(state), &idx);
             }
             Ok(tauri::ipc::Response::new(bytes))
         }
         _ => {
             let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(e) = idx.entries.remove(&key) {
-                let _ = fs::remove_file(state.dir.join(&e.file));
+                let _ = fs::remove_file(dir_of(state).join(&e.file));
             }
-            save_index(&state.dir, &idx);
+            save_index(&dir_of(state), &idx);
             Ok(tauri::ipc::Response::new(Vec::new()))
         }
     }
@@ -344,6 +479,13 @@ async fn cache_put(
     title: String,
     artist: String,
 ) -> Result<CacheStats, String> {
+    {
+        // 总开关关闭时不落盘（已有缓存保留，照常可读 / 管理）
+        let idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
+        if !idx.enabled {
+            return Err("离线缓存已关闭".into());
+        }
+    }
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("只缓存 http(s) 音频地址".into());
     }
@@ -365,6 +507,12 @@ async fn cache_put(
             return Err("文件过大，不缓存".into());
         }
     }
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let bytes = resp.bytes().await.map_err(|e| format!("读取失败：{}", e))?;
     if bytes.is_empty() {
         return Err("空文件".into());
@@ -373,17 +521,38 @@ async fn cache_put(
         return Err("文件过大，不缓存".into());
     }
 
-    fs::create_dir_all(&state.dir).map_err(|e| e.to_string())?;
-    let file = format!("{}.aud", fnv_hex(&key));
-    let target = state.dir.join(&file);
-    let tmp = state.dir.join(format!("{}.{}.part", file, now_secs()));
-    fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+    let dir = dir_of(state);
+    let ext = detect_ext(&bytes, &url, &content_type);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // 磁盘保护：上限是预算，物理剩余是硬约束；余量不足时放弃本次缓存，绝不给磁盘写满
+    let need = bytes.len() as u64;
+    if let Ok(free) = fs2::available_space(&dir) {
+        if free < need.saturating_add(FREE_RESERVE) {
+            return Err("磁盘剩余空间不足，已跳过缓存".into());
+        }
+    }
+    let file = format!("{}.{}", fnv_hex(&key), ext);
+    let target = dir.join(&file);
+    let tmp = dir.join(format!("{}.{}.part", file, now_secs()));
+    if let Err(e) = fs::write(&tmp, &bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("写入缓存失败（磁盘可能已满）：{}", e));
+    }
+    if let Err(e) = fs::rename(&tmp, &target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("写入缓存失败：{}", e));
+    }
 
     let now = now_secs();
     let size = bytes.len() as u64;
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
+        if dir_of(state) != dir {
+            // 下载途中用户切换了缓存目录，本次放弃入库，避免索引指向错目录
+            let _ = fs::remove_file(&target);
+            drop(idx);
+            return Ok(build_stats(&state));
+        }
         idx.entries.insert(
             key.clone(),
             CacheEntry {
@@ -394,9 +563,10 @@ async fn cache_put(
                 artist,
                 added: now,
                 used: now,
+                ext: ext.clone(),
             },
         );
-        evict(&mut idx, &state.dir, &key);
+        evict(&mut idx, &dir, &key);
         // 上限被调得比单曲还小之类：连刚写入的这首也放不下就删掉它
         let self_over = idx
             .entries
@@ -407,7 +577,7 @@ async fn cache_put(
             idx.entries.remove(&key);
             let _ = fs::remove_file(&target);
         }
-        save_index(&state.dir, &idx);
+        save_index(&dir, &idx);
     }
     Ok(build_stats(&state))
 }
@@ -417,9 +587,9 @@ fn cache_remove(state: State<'_, CacheState>, key: String) -> CacheStats {
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(e) = idx.entries.remove(&key) {
-            let _ = fs::remove_file(state.dir.join(&e.file));
+            let _ = fs::remove_file(dir_of(state).join(&e.file));
         }
-        save_index(&state.dir, &idx);
+        save_index(&dir_of(state), &idx);
     }
     build_stats(&state)
 }
@@ -429,9 +599,19 @@ fn cache_clear(state: State<'_, CacheState>) -> CacheStats {
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
         for (_, e) in idx.entries.drain() {
-            let _ = fs::remove_file(state.dir.join(&e.file));
+            let _ = fs::remove_file(dir_of(state).join(&e.file));
         }
-        save_index(&state.dir, &idx);
+        save_index(&dir_of(state), &idx);
+    }
+    build_stats(&state)
+}
+
+#[tauri::command]
+fn cache_set_enabled(state: State<'_, CacheState>, enabled: bool) -> CacheStats {
+    {
+        let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
+        idx.enabled = enabled;
+        save_index(&dir_of(state), &idx);
     }
     build_stats(&state)
 }
@@ -440,11 +620,145 @@ fn cache_clear(state: State<'_, CacheState>) -> CacheStats {
 fn cache_set_limit(state: State<'_, CacheState>, limit: u64) -> CacheStats {
     {
         let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
-        idx.limit = limit.max(MIN_LIMIT);
-        evict(&mut idx, &state.dir, "");
-        save_index(&state.dir, &idx);
+        idx.limit = limit.clamp(MIN_LIMIT, MAX_LIMIT);
+        evict(&mut idx, &dir_of(state), "");
+        save_index(&dir_of(state), &idx);
     }
     build_stats(&state)
+}
+
+/// 切换缓存目录（空路径 = 恢复默认）：先复制旧缓存并校验，再切配置，最后才清旧文件；失败回滚不改动
+#[tauri::command]
+fn cache_set_dir(state: State<'_, CacheState>, path: String) -> Result<CacheStats, String> {
+    let arg = path.trim().trim_matches('"').trim_matches('\'').trim();
+    let is_default = arg.is_empty();
+    let target = if is_default {
+        state.default_dir.clone()
+    } else {
+        let p = PathBuf::from(arg);
+        if !p.is_absolute() {
+            return Err("请选择绝对路径".into());
+        }
+        if state.config_file.parent() == Some(p.as_path()) {
+            return Err("不能把缓存目录设为程序配置目录".into());
+        }
+        p
+    };
+    fs::create_dir_all(&target).map_err(|e| format!("无法创建目录：{}", e))?;
+    let probe = target.join(format!(".ausic-wtest-{}", now_secs()));
+    fs::write(&probe, b"ok").map_err(|e| format!("目录不可写：{}", e))?;
+    let _ = fs::remove_file(&probe);
+
+    let old = dir_of(state);
+    if target == old {
+        write_custom_dir(&state.config_file, if is_default { None } else { Some(target.as_path()) })?;
+        return Ok(build_stats(&state));
+    }
+
+    let mut idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
+    let total_need: u64 = idx.entries.values().map(|e| e.size).sum();
+    if let Ok(free) = fs2::available_space(&target) {
+        if free < total_need.saturating_add(FREE_RESERVE) {
+            let mib = |n: u64| n / (1024 * 1024);
+            return Err(format!(
+                "目标磁盘空间不足：迁移需要约 {} MB（含 256 MB 余量），可用仅 {} MB",
+                mib(total_need + FREE_RESERVE),
+                mib(free)
+            ));
+        }
+    }
+    let mut copied: Vec<PathBuf> = Vec::new();
+    let rollback = |files: &[PathBuf]| {
+        for f in files {
+            let _ = fs::remove_file(f);
+        }
+    };
+    for e in idx.entries.values() {
+        let src = old.join(&e.file);
+        let dst = target.join(&e.file);
+        match fs::copy(&src, &dst) {
+            Ok(n) if n == e.size => copied.push(dst),
+            Ok(_) => {
+                let _ = fs::remove_file(&dst);
+                rollback(&copied);
+                return Err(format!("迁移校验失败：{}", e.title));
+            }
+            Err(err) => {
+                rollback(&copied);
+                return Err(format!("迁移失败：{}", err));
+            }
+        }
+    }
+    let idx_json = match serde_json::to_string(&*idx) {
+        Ok(s) => s,
+        Err(err) => {
+            rollback(&copied);
+            return Err(format!("索引写入失败：{}", err));
+        }
+    };
+    let idx_dst = index_path(&target);
+    if fs::write(&idx_dst, idx_json).is_err() {
+        rollback(&copied);
+        return Err("新目录索引写入失败".into());
+    }
+    copied.push(idx_dst.clone());
+    if let Err(err) = write_custom_dir(&state.config_file, if is_default { None } else { Some(target.as_path()) }) {
+        rollback(&copied);
+        return Err(err);
+    }
+    let old_files: Vec<PathBuf> = idx.entries.values().map(|e| old.join(&e.file)).collect();
+    let old_idx = index_path(&old);
+    *state.dir.lock().unwrap_or_else(|e| e.into_inner()) = target;
+    drop(idx);
+    // 迁移全部成功后才删旧目录里已搬走的文件，不动用户自己的其他文件
+    for f in old_files {
+        let _ = fs::remove_file(f);
+    }
+    let _ = fs::remove_file(old_idx);
+    let _ = fs::remove_dir(&old);
+    Ok(build_stats(&state))
+}
+
+/// 批量导出所选缓存：按「歌手 - 歌名.真实后缀」命名，重名自动补 (2)
+#[tauri::command]
+fn cache_export(
+    state: State<'_, CacheState>,
+    keys: Vec<String>,
+    dir: String,
+) -> Result<Vec<String>, String> {
+    let target = PathBuf::from(dir.trim().trim_matches('"').trim());
+    if !target.is_absolute() {
+        return Err("请选择导出目录".into());
+    }
+    fs::create_dir_all(&target).map_err(|e| format!("无法创建导出目录：{}", e))?;
+    let idx = state.index.lock().unwrap_or_else(|e| e.into_inner());
+    let base = dir_of(state);
+    let mut out = Vec::new();
+    for key in keys {
+        let Some(e) = idx.entries.get(&key) else { continue; };
+        let Ok(bytes) = fs::read(base.join(&e.file)) else { continue; };
+        let raw_ext = if e.ext.is_empty() {
+            detect_ext(&bytes, "", "")
+        } else {
+            e.ext.clone()
+        };
+        let ext: String = raw_ext.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let ext = if ext.is_empty() { "aud".to_string() } else { ext };
+        let stem = if e.artist.trim().is_empty() {
+            safe_name(&e.title)
+        } else {
+            format!("{} - {}", safe_name(&e.artist), safe_name(&e.title))
+        };
+        let mut name = format!("{}.{}", stem, ext);
+        let mut n = 2;
+        while target.join(&name).exists() && n < 100 {
+            name = format!("{} ({}).{}", stem, n, ext);
+            n += 1;
+        }
+        fs::write(target.join(&name), &bytes).map_err(|e| format!("导出失败：{}", e))?;
+        out.push(name);
+    }
+    Ok(out)
 }
 
 /* ---------------- 版本更新检测（比对 GitHub 最新正式 Release） ---------------- */
@@ -564,11 +878,17 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let dir = app
+            let default_dir = app
                 .path()
                 .app_cache_dir()
                 .map(|d| d.join("audio-cache"))
                 .unwrap_or_else(|_| std::env::temp_dir().join("ausic-audio-cache"));
+            let config_file = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| default_dir.clone())
+                .join(DIR_CONFIG_FILE);
+            let dir = read_custom_dir(&config_file).unwrap_or_else(|| default_dir.clone());
             let _ = fs::create_dir_all(&dir);
             let index = load_index(&dir);
             save_index(&dir, &index);
@@ -578,7 +898,9 @@ pub fn run() {
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new());
             app.manage(CacheState {
-                dir,
+                dir: Mutex::new(dir),
+                config_file,
+                default_dir,
                 index: Mutex::new(index),
                 http,
             });
@@ -587,6 +909,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pick_files,
             pick_folder,
+            pick_dir,
             read_file_bytes,
             open_url,
             cache_stats,
@@ -595,6 +918,9 @@ pub fn run() {
             cache_remove,
             cache_clear,
             cache_set_limit,
+            cache_set_enabled,
+            cache_set_dir,
+            cache_export,
             check_update,
             app_version
         ])
