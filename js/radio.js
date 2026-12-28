@@ -135,7 +135,7 @@
     if (tab === 'directory') {
       tools = `<div class="r-tools">
         <form class="r-search" id="r-search" autocomplete="off">
-          <input id="r-q" type="search" placeholder="搜索电台名称 / 标签，回车查询" value="${escAttr(st.q)}" spellcheck="false">
+          <input id="r-q" type="search" placeholder="搜索电台 / 标签" value="${escAttr(st.q)}" spellcheck="false">
           <button type="submit" class="btn sm primary">搜索</button>
         </form>
         <div class="r-scope">
@@ -147,7 +147,6 @@
       tools = '';
     } else if (tab === 'import') {
       tools = `<div class="r-custom">
-        <p class="desc">添加自己的直播流（HTTPS 的 MP3 / AAC / OGG 直链最稳；HLS .m3u8 仅在 Safari 原生可播）。也可从 M3U 播放列表或 JSON 备份导回，地址只存在这台设备的浏览器里，不会上传。</p>
         <div class="form-grid">
           <div class="field"><label>电台名称</label><input id="rc-name" placeholder="如：我家的网络电台" maxlength="50"></div>
           <div class="field"><label>直播流地址</label><input id="rc-url" placeholder="https://…/live.mp3" spellcheck="false"></div>
@@ -165,18 +164,19 @@
     else if (st.state === 'error') body = `<div class="r-empty"><b>目录暂时连不上</b><span>${esc(st.err || '稍后再试')}</span><button type="button" class="btn sm" data-act="radio-refresh">重试</button></div>`;
     else if (!list.length) {
       const hint = tab === 'directory' ? '换个关键词，或切到「全球热门」'
-        : (tab === 'fav' ? '去「在线电台」点心形收藏' : '点右上角导入电台，添加直播流或导入第三方 M3U 列表');
+        : (tab === 'fav' ? '去在线电台点心形收藏' : '点右上角添加或导入');
       body = `<div class="r-empty"><b>这里还没有电台</b><span>${hint}</span></div>`;
     } else body = `<div class="r-list">${list.map(rowHTML).join('')}</div>`;
 
     const heading = tab === 'directory' ? '在线电台' : tab === 'custom' ? '自定义电台'
-      : tab === 'import' ? '导入电台' : '我的电台（收藏）';
-    const vsub = tab === 'directory' ? '直播流需联网，不支持离线；部分电台受跨域 / 防盗链限制可能连不上'
-      : tab === 'import' ? '添加自己的直播流，或从 M3U 列表 / JSON 备份导回本机'
-        : tab === 'custom' ? '自己添加的直播流与导入的第三方 M3U 列表，仅存本机'
-          : '收藏的电台，跨「在线电台」与「自定义电台」通用';
+      : tab === 'import' ? '导入电台' : '我的电台';
+    const vsub = tab === 'directory' ? '部分电台受跨域或防盗链限制，可能无法播放'
+      : tab === 'import' ? '添加自己的直播流，或导入 M3U / JSON'
+        : tab === 'custom' ? '自建直播流与导入的列表 · 仅存本机'
+          : '收藏的电台';
     const acts = [];
     if (tab === 'directory') acts.push('<button type="button" class="btn" data-act="radio-refresh">刷新目录</button>');
+    if (tab === 'import') acts.push('<button type="button" class="info-btn" data-act="src-info" data-info="radioimport" title="查看详细说明" aria-label="查看详细说明">?</button>');
     if (tab === 'custom') {
       acts.push(`<button type="button" class="btn ghost icon-only" data-view="radio-import" title="导入 / 添加电台" aria-label="导入电台">${I.download}</button>`);
       acts.push(`<button type="button" class="btn ghost icon-only" data-act="radio-more" data-tab="custom" title="导出电台" aria-label="导出电台">${I.more}</button>`);

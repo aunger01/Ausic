@@ -1008,6 +1008,22 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
 .npv-title{font-size:21px;font-weight:700;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .npv-artist{font-size:13px;color:var(--ink-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .npv-badges{display:flex;justify-content:center;gap:6px;margin-top:8px;min-height:18px;flex-wrap:wrap}
+/* 正在播放页：音质胶囊与三档小菜单（车载模式不设入口，跟随此处/设置里的选择生效） */
+.npv-qual-wrap{position:relative;display:flex;justify-content:center;margin-top:9px}
+.q-pill{display:inline-flex;align-items:center;gap:5px;height:27px;padding:0 10px 0 9px;border-radius:999px;border:1px solid var(--accent-ring);background:var(--accent-soft);color:var(--accent-ink);font-size:11.5px;font-weight:600;letter-spacing:.02em;transition:border-color .15s,background .15s}
+.q-pill:hover{border-color:var(--accent)}
+.q-pill > svg{width:13px;height:13px;flex:none}
+.q-pill .q-pill-caret{width:11px;height:11px;transition:transform .18s}
+.q-pill.open .q-pill-caret{transform:rotate(180deg)}
+.q-pill.off{border-color:var(--line-2);background:transparent;color:var(--ink-2)}
+.q-pill.off:hover{border-color:var(--accent);color:var(--accent-ink)}
+.npv-sound-wrap{margin-top:6px}
+.q-menu.q-menu-snd{max-height:min(40vh,360px);overflow-y:auto;overscroll-behavior:contain}
+@media (min-width:981px){.q-menu.q-menu-snd{max-height:min(68vh,520px)}}
+.q-menu{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);z-index:8;width:min(292px,calc(100vw - 44px));padding:8px 8px 9px;border-radius:14px;background:var(--panel);border:1px solid var(--line-2);box-shadow:0 22px 54px -18px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.08)}
+.q-menu-h{padding:2px 4px 7px;font-size:10.5px;letter-spacing:.1em;color:var(--ink-3)}
+.q-menu .quality-opts{gap:5px}
+.q-menu .quality-opt{width:100%;padding:8px 10px}
 .npv-lyr-pane{
   height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;
   border-radius:18px;background:rgba(var(--paper-rgb),.32);border:1px solid var(--line);
@@ -1046,6 +1062,7 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
   .npv-title{font-size:18px}
   .npv-artist{font-size:12.5px}
   .npv-badges{margin-top:5px}
+  .npv-qual-wrap{margin-top:6px}
   .npv-lyr-pane{flex:1;min-height:64px;border-radius:14px}
   .npv-lyr-head{display:none}
   .npv .lyrics{padding:0 10px 14px}
@@ -1460,6 +1477,17 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
   will-change:transform;
 }
 .car-disc.spin{animation-play-state:running}
+/* 滑动换歌「换碟」：ghost 是旧碟的克隆层整张滑出；cd-hold 停掉自转，cd-in-* 让新碟从另一侧滑入（清场后即恢复自转） */
+.car-disc.cd-ghost{position:absolute;inset:0;z-index:1;pointer-events:none;animation:none!important}
+.car-disc.cd-ghost.cd-out-l{animation:carCdOutL .44s cubic-bezier(.4,0,.2,1) forwards!important}
+.car-disc.cd-ghost.cd-out-r{animation:carCdOutR .44s cubic-bezier(.4,0,.2,1) forwards!important}
+@keyframes carCdOutL{from{transform:translateX(0) scale(1);opacity:1}to{transform:translateX(-118%) scale(.92);opacity:0}}
+@keyframes carCdOutR{from{transform:translateX(0) scale(1);opacity:1}to{transform:translateX(118%) scale(.92);opacity:0}}
+.car-disc.cd-hold{animation:none!important}
+.car-disc.cd-hold.cd-in-r{animation:carCdInR .44s cubic-bezier(.4,0,.2,1) both!important}
+.car-disc.cd-hold.cd-in-l{animation:carCdInL .44s cubic-bezier(.4,0,.2,1) both!important}
+@keyframes carCdInR{from{transform:translateX(118%) scale(.96)}to{transform:translateX(0) scale(1)}}
+@keyframes carCdInL{from{transform:translateX(-118%) scale(.96)}to{transform:translateX(0) scale(1)}}
 @keyframes carSpin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.car-disc.spin{animation:none}}
 .car-disc-art{
@@ -1470,11 +1498,35 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 }
 .car-disc-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .car-disc-art svg{width:34%;height:34%;color:#fff;position:relative;z-index:1}
+/* 无封面（本地文件 / 电台 / 封面加载失败）：中心做一张「唱片标芯」——紫调标签 + 同心细纹 + 偏心高光 */
+.car-disc-art.no-art{
+  background:
+    repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.065) 0 1px,transparent 1px 9px),
+    linear-gradient(152deg,#7a63dc 0%,#51409f 34%,#2e2659 70%,#1a1636 100%);
+  box-shadow:0 0 0 2px rgba(255,255,255,.13),0 0 0 11px rgba(255,255,255,.035),inset 0 0 36px rgba(0,0,0,.46);
+}
+.car-disc-art.no-art::after{
+  content:'';position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.24) 0%,rgba(255,255,255,.05) 28%,transparent 46%);
+}
 .car-disc-hole{
   position:absolute;width:12%;height:12%;border-radius:50%;
   background:radial-gradient(circle at 38% 35%,#2c2a38,#09080e 72%);
   box-shadow:0 0 0 3px rgba(255,255,255,.28),0 0 0 6px rgba(0,0,0,.38),inset 0 2px 6px rgba(0,0,0,.9);
 }
+/* 唱臂：左上角支点为圆心外沿；不拦截唱片的左右滑动手势。播放时落到唱片左缘（.on），暂停/空态摆到唱片外 */
+.car-arm{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:visible}
+.car-arm-svg{
+  position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;
+  filter:drop-shadow(0 8px 12px rgba(0,0,0,.42));
+}
+.car-arm-swing{
+  transform-box:view-box;transform-origin:12px 12px;
+  transform:rotate(15deg);
+  transition:transform .58s cubic-bezier(.3,.86,.28,1);
+}
+.car-arm.on .car-arm-swing{transform:rotate(-6.75deg)}
+@media (prefers-reduced-motion:reduce){.car-arm-swing{transition:none}}
 .car-meta{width:100%;max-width:560px;text-align:center;min-width:0}
 .car-title{
   font-size:30px;font-weight:720;line-height:1.25;letter-spacing:.01em;color:#fff;
@@ -1542,3 +1594,19 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
   .car-extra .car-btn{width:58px;height:58px}
   .car-prog{margin-bottom:10px}
 }
+
+/* 设置 → 音质：三档单选行（标准 128k / 高品质 320k / 无损 FLAC） */
+.mod-quality{padding:10px 12px 12px;border-top:1px solid var(--line)}
+.mod-quality.solo{border-top:0}
+.quality-opts{display:flex;flex-direction:column;gap:6px}
+.card .quality-opts{margin-top:10px}
+.quality-opt{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line-2);border-radius:10px;background:transparent;text-align:left;color:var(--ink-2)}
+.quality-opt:hover{border-color:var(--accent)}
+.quality-opt .q-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.quality-opt .q-main b{font-size:13px;font-weight:600;color:var(--ink)}
+.quality-opt .q-main span{font-size:11.5px;line-height:1.45;color:var(--ink-3)}
+.quality-opt .q-radio{position:relative;width:16px;height:16px;flex:none;border-radius:50%;border:1.6px solid var(--line-2)}
+.quality-opt.on{border-color:var(--accent);background:var(--accent-soft)}
+.quality-opt.on .q-main b{color:var(--accent-ink)}
+.quality-opt.on .q-radio{border-color:var(--accent)}
+.quality-opt.on .q-radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent)}

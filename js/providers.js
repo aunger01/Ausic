@@ -105,8 +105,14 @@
     return String(a || '').split(/\s*[\/、,&]\s*|\s+feat\.?\s+/i)[0].trim();
   }
 
+  /* 在线音质档位（设置 → 音质）：std=128k 省流量；high=320k（默认，与历史行为一致）；lossless=无损 FLAC。
+     qijieya / gdstudio / 标准 Meting 都认 br 参数；QQ 音乐 vkeys 接口默认就是可用最高音质，不受此项影响。 */
+  const TIER_BR = { std: 128, high: 320, lossless: 999 };
+  const TIER_LABEL = { std: '标准 128k', high: '高品质 320k', lossless: '无损 FLAC' };
+  function normTier(t) { return (t === 'std' || t === 'lossless') ? t : 'high'; }
+
   async function gdSearch(source, q, page, limit) {
-    const d = await getJSON(`${GD}?types=search&source=${enc(source)}&name=${enc(q)}&count=${limit || 20}&pages=${page || 1}`, { timeout: 8000 });
+    const d = await getJSON(`${GD}?types=search&source=${enc(source)}&name=${enc(q)}&count=${limit || 20}&pages=${page || 1}`, { timeout: 20000 });
     if (!Array.isArray(d)) throw new Error('备用搜索接口返回格式不认识');
     return d;
   }
@@ -166,7 +172,7 @@
           } catch (e3) { /* 换下一个实例 */ }
         }
       }
-      // 3) 备用二：gdstudio（信息更全但有时很慢/返回无跨域头的 503，快失败时重试一次）
+      // 3) 备用二：gdstudio（信息更全但实测常在 13–17 秒 / 偶尔无跨域头的 503；超时给足 20 秒，否则兜底形同虚设；超时不重试）
       try {
         const arr = await retryOnce(() => gdSearch('netease', q, pg, lim), 350);
         return arr.map((it) => ({
@@ -183,32 +189,40 @@
       throw primaryErr;
     },
 
-    async stream(track) {
+    // opts.quality：std / high（默认）/ lossless —— 用 qijieya 的 br 参数向网易云要对应档位（默认值本就是 320k）；
+    // 所选档位拿不到音频时逐级降回 320k；网络层失败才走 gdstudio 备用与「外链直跳」。
+    // 实测（2026-12-28）：br=128 约 5.1MB / br=320 约 12.7MB / br=999（无损 FLAC）约 64MB；qijieya 会自动给该曲可用的最高档。
+    async stream(track, opts) {
       const id = enc(track.id);
+      const tier = normTier(opts && opts.quality);
       let netErr = null;
-      try {
-        const res = await fetchWithTimeout(`${QIJIEYA}?type=url&id=${id}&server=netease`, { redirect: 'follow' });
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (res.ok && ct.indexOf('audio') === 0 && res.url) {
-          return { url: res.url, quality: '标准 128k', verified: true, via: 'qijieya' };
-        }
-        // 200 + text/html 空体：这首歌需要会员 / 已下架，拿不到直链
+      let noLink = false;
+      const chain = tier === 'lossless' ? ['lossless', 'high'] : (tier === 'std' ? ['std', 'high'] : ['high']);
+      for (const t of chain) {
+        try {
+          const res = await fetchWithTimeout(`${QIJIEYA}?type=url&id=${id}&server=netease&br=${TIER_BR[t]}`, { redirect: 'follow' });
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && ct.indexOf('audio') === 0 && res.url) {
+            return { url: res.url, quality: TIER_LABEL[t], verified: true, via: 'qijieya', tier: t };
+          }
+          // 200 + text/html 空体：这首歌需要会员 / 已下架，或这个档位没有音频
+          noLink = true;
+        } catch (e) { netErr = e; } // 网络层失败：继续试下一档 / 备用取链
+      }
+      if (noLink && !netErr) {
         const err = new Error('网易云没有给出这首歌的直链（需要会员或已下架）');
         err.code = 'NOLINK';
         throw err;
-      } catch (e) {
-        if (e && e.code === 'NOLINK') throw e;
-        netErr = e; // 网络层失败，先试备用取链，再试「外链直跳」
       }
-      // 备用：gdstudio 取链（直接返回 mp3 地址）
+      // 备用：gdstudio 取链（直接返回 mp3 / flac 地址；实测 13–17 秒，超时给足 20 秒）
       try {
-        const g = await getJSON(`${GD}?types=url&source=netease&id=${id}&br=320`, { timeout: 10000 });
-        if (g && g.url) return { url: https(g.url), quality: '高品质 320k', verified: true, via: 'gdstudio' };
+        const g = await getJSON(`${GD}?types=url&source=netease&id=${id}&br=${TIER_BR[tier]}`, { timeout: 20000 });
+        if (g && g.url) return { url: https(g.url), quality: TIER_LABEL[tier], verified: true, via: 'gdstudio', tier };
       } catch (e) { /* 落到外链 */ }
       // 外链：无法预检，直接交给 <audio>，失败会走 error 事件
       return {
         url: 'https://music.163.com/song/media/outer/url?id=' + id,
-        quality: '标准 128k', verified: false, via: 'outer',
+        quality: '标准 128k', verified: false, via: 'outer', tier: 'std',
       };
     },
 
@@ -256,6 +270,7 @@
       });
     },
 
+    // vkeys 的 quality 默认 14（接口自动给可用最高音质），不随「设置 → 音质」变化
     async stream(track) {
       const d = await getJSON(`${VKEYS}/tencent?id=${enc(track.id)}&mid=${enc(track.mid)}`);
       if (!d || d.code !== 200 || !d.data || !d.data.url) {
@@ -441,12 +456,15 @@
         });
         return list;
       },
-      async stream(track) {
+      async stream(track, opts) {
         if (track._apiUrl) {
           // 有的 Meting 搜索直接给可播地址；有的是 ?type=url 端点，<audio> 跟 302 也行
           return { url: https(track._apiUrl), quality: '自定义音源', verified: false, via: 'meting' };
         }
-        const u = `${base}?type=url&id=${enc(track.id)}&server=${enc(server)}`;
+        // Meting 标准参数 br：high（320k）是 Meting 的默认值，URL 保持原样；标准 / 无损才显式带上
+        const tier = normTier(opts && opts.quality);
+        const brq = tier === 'high' ? '' : `&br=${TIER_BR[tier]}`;
+        const u = `${base}?type=url&id=${enc(track.id)}&server=${enc(server)}${brq}`;
         return { url: u, quality: '自定义音源', verified: false, via: 'meting' };
       },
       async lyric(track) {
@@ -462,6 +480,7 @@
     BUILTIN: { netease, tencent, kuwo },
     ORDER: ['netease', 'tencent', 'kuwo'],
     metingProvider, lrclibLyric, parsePlaylistLink, fetchPlaylist,
+    quality: { BR: TIER_BR, LABEL: TIER_LABEL, norm: normTier },
     helpers: { enc, https, coverOf, parseDur, fmtInterval, shortQuality, firstArtist, fetchWithTimeout, getText, getJSON },
   };
 })(window);

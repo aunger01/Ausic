@@ -47,7 +47,7 @@
   document.documentElement.dataset.theme = 'auto';
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261228-51">
+<link rel="stylesheet" href="style.css?v=20261228-60">
 </head>
 <body>
 <div class="stage">
@@ -56,14 +56,14 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261228-51" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261228-60" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
 
       <form class="searchbox" id="search-form" role="search" autocomplete="off">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.6"/><path d="m20 20-3.7-3.7"/></svg>
-        <input id="q" type="search" placeholder="搜索歌曲 / 歌手 / 专辑，回车搜索" enterkeyhint="search" spellcheck="false">
+        <input id="q" type="search" placeholder="搜索歌曲 / 歌手 / 专辑" enterkeyhint="search" spellcheck="false">
         <button type="button" class="q-clear" id="q-clear" title="清空" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg>
         </button>
@@ -95,7 +95,7 @@
           <div class="np-cover" id="np-cover"></div>
           <div class="np-info">
             <div class="np-title" id="np-title">未在播放</div>
-            <div class="np-artist" id="np-artist">从搜索或本地导入开始</div>
+            <div class="np-artist" id="np-artist">选一首歌开始</div>
             <div class="np-badges" id="np-badges"></div>
           </div>
         </div>
@@ -181,6 +181,22 @@
             <div class="npv-title" id="npv-title">未在播放</div>
             <div class="npv-artist" id="npv-artist">选一首歌开始</div>
             <div class="npv-badges" id="npv-badges"></div>
+            <div class="npv-qual-wrap" id="npv-qual-wrap" hidden>
+              <button type="button" class="q-pill" id="npv-qual" aria-haspopup="menu" aria-expanded="false" title="切换音质">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.2v3.6M8 7.2v9.6M12 4.6v14.8M16 7.2v9.6M20 10.2v3.6"/></svg>
+                <span id="npv-qual-txt"></span>
+                <svg class="q-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="q-menu" id="npv-qmenu" role="menu" aria-label="在线音质" hidden></div>
+            </div>
+            <div class="npv-qual-wrap npv-sound-wrap" id="npv-sound-wrap" hidden>
+              <button type="button" class="q-pill" id="npv-sound" aria-haspopup="menu" aria-expanded="false" title="切换音效">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h6M14 7h6M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="12" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+                <span id="npv-sound-txt"></span>
+                <svg class="q-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="q-menu q-menu-snd" id="npv-soundmenu" role="menu" aria-label="音效" hidden></div>
+            </div>
             <button type="button" class="icon-btn npv-fav-abs" id="npv-fav" title="收藏" aria-label="收藏"></button>
           </div>
         </div>
@@ -230,6 +246,38 @@
           <div class="car-disc" id="car-disc">
             <div class="car-disc-art" id="car-disc-art"></div>
             <div class="car-disc-hole"></div>
+          </div>
+          <div class="car-arm" id="car-arm" aria-hidden="true">
+            <svg class="car-arm-svg" viewBox="0 0 340 340" focusable="false">
+              <defs>
+                <linearGradient id="car-arm-rod" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stop-color="#f4f3f8"/><stop offset=".42" stop-color="#c3c1d0"/><stop offset=".72" stop-color="#eceaf3"/><stop offset="1" stop-color="#8f8da0"/>
+                </linearGradient>
+                <radialGradient id="car-arm-plate" cx=".36" cy=".32" r=".78">
+                  <stop offset="0" stop-color="#e3d7ff"/><stop offset=".5" stop-color="#8c5cff"/><stop offset="1" stop-color="#47269f"/>
+                </radialGradient>
+                <linearGradient id="car-arm-cart" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#e6d9ff"/><stop offset=".55" stop-color="#9a6dff"/><stop offset="1" stop-color="#6a3fe0"/>
+                </linearGradient>
+              </defs>
+              <!-- 底座（固定）：唱片左上角外的支点 -->
+              <circle cx="12" cy="12" r="21" fill="#13121c" stroke="rgba(255,255,255,.16)" stroke-width="1.4"/>
+              <circle cx="12" cy="12" r="15" fill="url(#car-arm-plate)"/>
+              <circle cx="12" cy="12" r="15" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="1"/>
+              <circle cx="12" cy="12" r="4.6" fill="#241f38" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
+              <!-- 唱臂：绕支点 (12,12) 摆动；.on 时唱针落到唱片左缘，否则摆在唱片外 -->
+              <g class="car-arm-swing">
+                <rect x="8.2" y="-14" width="7.6" height="20" rx="3.8" fill="url(#car-arm-rod)"/>
+                <circle cx="12" cy="-15" r="7.4" fill="#252233" stroke="rgba(255,255,255,.28)" stroke-width="1.1"/>
+                <rect x="7.2" y="0" width="9.6" height="180" rx="4.8" fill="url(#car-arm-rod)"/>
+                <rect x="9.2" y="6" width="1.8" height="164" rx=".9" fill="rgba(255,255,255,.45)"/>
+                <rect x="-3.4" y="159" width="9.5" height="5.2" rx="2.6" fill="url(#car-arm-rod)"/>
+                <rect x="0" y="162" width="24" height="34" rx="9" fill="url(#car-arm-cart)" stroke="rgba(255,255,255,.38)" stroke-width=".9"/>
+                <rect x="4.6" y="167" width="14.8" height="5.2" rx="2.6" fill="rgba(255,255,255,.24)"/>
+                <line x1="12" y1="196" x2="12" y2="204.9" stroke="#f3f1fb" stroke-width="1.9" stroke-linecap="round"/>
+                <circle cx="12" cy="205.1" r="1.5" fill="#fff"/>
+              </g>
+            </svg>
           </div>
         </div>
         <div class="car-meta">
@@ -281,13 +329,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261228-51"></script>
-<script src="js/providers.js?v=20261228-51"></script>
-<script src="js/lx.js?v=20261228-51"></script>
-<script src="js/radio.js?v=20261228-51"></script>
+<script src="js/store.js?v=20261228-60"></script>
+<script src="js/providers.js?v=20261228-60"></script>
+<script src="js/lx.js?v=20261228-60"></script>
+<script src="js/radio.js?v=20261228-60"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261228-51"></script>
-<script src="js/app.js?v=20261228-51"></script>
+<script src="js/desktop.js?v=20261228-60"></script>
+<script src="js/app.js?v=20261228-60"></script>
 <script>
   (function () {
     if (!('serviceWorker' in navigator)) return;

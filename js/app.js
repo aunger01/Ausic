@@ -57,6 +57,10 @@
     more: svg('<circle cx="5" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.55" fill="currentColor" stroke="none"/>'),
     queue: svg('<path d="M4 6.5h16M4 12h16M4 17.5h7.4"/><circle cx="15.1" cy="17.4" r="2" fill="currentColor" stroke="none"/><path d="M17.1 17.4v-5.5l2.9-.8"/>'),
     trending: svg('<path d="M3.5 16.8 9.2 11l3.6 3.6 7.4-7.4"/><path d="M15.2 7.2h5v5"/>'),
+    /* 音质（均衡器柱状） */
+    quality: svg('<path d="M4 10.2v3.6M8 7.2v9.6M12 4.6v14.8M16 7.2v9.6M20 10.2v3.6"/>'),
+    /* 音效（推子 / 均衡） */
+    tune: svg('<path d="M4 7h6M14 7h6M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="12" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/>'),
     /* iconmonstr: car-4 */
     car: svg('<path d="M7 13.5c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm9 1c0-.276-.224-.5-.5-.5h-7c-.276 0-.5.224-.5.5s.224.5.5.5h7c.276 0 .5-.224.5-.5zm4-1c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm-17.298-6.5h-2.202c-.276 0-.5.224-.5.5v.511c0 .793.926.989 1.616.989l1.086-2zm19.318 3.168c-.761-1.413-1.699-3.17-2.684-4.812-.786-1.312-1.37-1.938-2.751-2.187-1.395-.25-2.681-.347-4.585-.347s-3.19.097-4.585.347c-1.381.248-1.965.875-2.751 2.187-.981 1.637-1.913 3.382-2.684 4.812-.687 1.273-.98 2.412-.98 3.806 0 1.318.42 2.415 1 3.817v2.209c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-1h13v1c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-2.209c.58-1.403 1-2.499 1-3.817 0-1.394-.293-2.533-.98-3.806zm-15.641-3.784c.67-1.117.852-1.149 1.39-1.246 1.268-.227 2.455-.316 4.231-.316s2.963.088 4.231.316c.538.097.72.129 1.39 1.246.408.681.81 1.388 1.195 2.081-1.456.22-4.02.535-6.816.535-3.048 0-5.517-.336-6.805-.555.382-.686.779-1.386 1.184-2.061zm11.595 10.616h-11.948c-1.671 0-3.026-1.354-3.026-3.026 0-1.641.506-2.421 1.184-3.678 1.041.205 3.967.704 7.816.704 3.481 0 6.561-.455 7.834-.672.664 1.231 1.166 2.01 1.166 3.646 0 1.672-1.355 3.026-3.026 3.026zm5.526-10c.276 0 .5.224.5.5v.511c0 .793-.926.989-1.616.989l-1.086-2h2.202z"/>', 'fill="currentColor"'),
   };
@@ -106,6 +110,222 @@
     $$('.accent-opt').forEach((b) => b.classList.toggle('on', b.dataset.accentOpt === a));
     if (save !== false) ls.set('accent', a);
   }
+  /* ---- 在线音质（仅音乐应用内）：标准 128k / 高品质 320k（默认，与现在的取链一致）/ 无损 FLAC ---- */
+  const QUALITY_OPTS = [
+    ['std', '标准', '128kbps MP3 · 最省流量'],
+    ['high', '高品质', '320kbps MP3 · 默认，与现在的音质一致'],
+    ['lossless', '无损', 'FLAC 无损 · 单曲约 20–60 MB，更吃流量与内存'],
+  ];
+  const QUALITY_LABEL = { std: '标准', high: '高品质', lossless: '无损' };
+  const QUALITY_SHORT = { std: '标准 128k', high: '高品质 320k', lossless: '无损 FLAC' };
+  function qualityTier() { const q = S.prefs && S.prefs.quality; return (q === 'std' || q === 'lossless') ? q : 'high'; }
+  function qualityShort() { return QUALITY_SHORT[qualityTier()]; }
+  function applyQuality(q, noSave) {
+    if (q !== 'std' && q !== 'high' && q !== 'lossless') q = 'high';
+    S.prefs.quality = q;
+    if (!noSave) ls.set('prefs', S.prefs);
+    $$('.quality-opt').forEach((b) => b.classList.toggle('on', b.dataset.qualityOpt === q));
+  }
+  function setQuality(q) {
+    const before = qualityTier();
+    applyQuality(q);
+    if (qualityTier() === before) return;
+    streamCache.clear(); prefetching.clear();   // 旧音质预取的直链作废，下一首按新档位重新取
+    toast('音质：' + QUALITY_SHORT[qualityTier()] + '，下一首起生效');
+    renderMain();
+    if (S.current) prefetchNext();
+    renderNpQuality();
+  }
+
+  /* 「正在播放」页的音质胶囊：显示当前档位，点开三档小菜单；车载模式不另设入口，直接跟随这里/设置里的选择生效 */
+  const QUAL_SOURCES = { netease: 1, tencent: 1, kuwo: 1, meting: 1 };
+  function npQualVisible(t) { return !!(t && !t.radio && !t._apiUrl && QUAL_SOURCES[t.source]); }
+  function renderNpQuality() {
+    const wrap = $('#npv-qual-wrap');
+    if (!wrap) return;
+    const t = S.current;
+    if (!npQualVisible(t)) { closeQMenu(); wrap.hidden = true; return; }
+    wrap.hidden = false;
+    const cur = qualityTier();
+    const txt = $('#npv-qual-txt');
+    if (txt) txt.textContent = QUALITY_SHORT[cur];
+    const btn = $('#npv-qual');
+    if (btn) btn.title = '在线音质：' + QUALITY_SHORT[cur] + '，点按切换';
+    const menu = $('#npv-qmenu');
+    if (menu) {
+      menu.innerHTML = '<div class="q-menu-h">在线音质</div><div class="quality-opts">' + QUALITY_OPTS.map(([id, name, sub]) =>
+        `<button type="button" class="quality-opt ${cur === id ? 'on' : ''}" role="menuitemradio" aria-checked="${cur === id ? 'true' : 'false'}" data-act="set-quality" data-quality-opt="${id}"><span class="q-main"><b>${name}</b><span>${sub}</span></span><span class="q-radio" aria-hidden="true"></span></button>`).join('') + '</div>';
+    }
+  }
+  function openQMenu() {
+    const m = $('#npv-qmenu'), b = $('#npv-qual');
+    if (!m) return;
+    renderNpQuality();
+    m.hidden = false;
+    if (b) { b.setAttribute('aria-expanded', 'true'); b.classList.add('open'); }
+  }
+  function closeQMenu() {
+    const m = $('#npv-qmenu'), b = $('#npv-qual');
+    if (!m) return;
+    m.hidden = true;
+    if (b) { b.setAttribute('aria-expanded', 'false'); b.classList.remove('open'); }
+  }
+  function toggleQMenu() {
+    const m = $('#npv-qmenu');
+    if (!m) return;
+    if (m.hidden) openQMenu(); else closeQMenu();
+  }
+
+  /* ---- 音效（均衡器预设，本地 Web Audio 实时处理）：设置 → 音效 / 正在播放页胶囊；车载模式不另设入口 ---- */
+  const EQ_PRESETS = {
+    off:       { name: '原声',     desc: '不做任何修饰，与原来的播放完全一致', preamp: 0, bands: [] },
+    bass:      { name: '低音增强', desc: '低频更饱满有力，适合外放或低频偏薄的耳机', preamp: -5.5, bands: [{ f: 105, g: 5.5, q: 0.7, type: 'lowshelf' }, { f: 70, g: 2.0, q: 0.9 }, { f: 250, g: -1.5, q: 1.0 }] },
+    vocal:     { name: '人声',     desc: '中高频略提，人声、对白更靠前清晰', preamp: -3, bands: [{ f: 260, g: -2.0, q: 1.0 }, { f: 2500, g: 3.2, q: 1.2 }, { f: 5200, g: 1.5, q: 1.2 }, { f: 9000, g: -1.5, q: 0.7, type: 'highshelf' }] },
+    pop:       { name: '流行',     desc: '提亮中高频、微补低频，流行人声更抓耳', preamp: -3, bands: [{ f: 95, g: 2.2, q: 0.9 }, { f: 1600, g: -1.0, q: 1.0 }, { f: 3200, g: 2.0, q: 1.1 }, { f: 10000, g: 2.5, q: 0.7, type: 'highshelf' }] },
+    rock:      { name: '摇滚',     desc: '低频与临场感加强，鼓点更有冲击力', preamp: -4, bands: [{ f: 110, g: 4.0, q: 0.7, type: 'lowshelf' }, { f: 850, g: -2.0, q: 1.0 }, { f: 3000, g: 3.0, q: 1.0 }, { f: 9000, g: 2.5, q: 0.7, type: 'highshelf' }] },
+    classical: { name: '古典',     desc: '细腻提亮高频泛音，保留乐器层次', preamp: -2.5, bands: [{ f: 90, g: 1.5, q: 0.8 }, { f: 1300, g: -1.2, q: 0.9 }, { f: 10000, g: 2.5, q: 0.7, type: 'highshelf' }] },
+    night:     { name: '夜间',     desc: '压低高低两头，小音量下不刺耳', preamp: -1, bands: [{ f: 130, g: -3.5, q: 0.7, type: 'lowshelf' }, { f: 1800, g: 1.8, q: 0.9 }, { f: 6500, g: -3.5, q: 0.7, type: 'highshelf' }] },
+  };
+  const EQ_ORDER = ['off', 'bass', 'vocal', 'pop', 'rock', 'classical', 'night'];
+  const EQ_BANDS = 8;               // 每条预设最多 8 个滤波；用不到的置 0 dB 直通
+  let eqCtx = null, eqEl = null, eqPre = null, eqNodes = [];
+  function soundId() { const s = S.prefs && S.prefs.sound; return EQ_PRESETS[s] ? s : 'off'; }
+  function soundOn() { return soundId() !== 'off'; }
+  function soundName() { return EQ_PRESETS[soundId()].name; }
+  // 接通音效图：独立跨域元素 + AudioContext；第一次真正选音效并播到可跨域的曲子时才创建
+  function ensureEqGraph() {
+    if (eqEl) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try {
+      const ctx = new AC();
+      const el = newAudioEl(true);
+      const src = ctx.createMediaElementSource(el);
+      const pre = ctx.createGain();
+      src.connect(pre);
+      let node = pre;
+      const nodes = [];
+      for (let i = 0; i < EQ_BANDS; i++) {
+        const f = ctx.createBiquadFilter();
+        f.type = 'peaking'; f.frequency.value = 1000; f.Q.value = 0.7; f.gain.value = 0;
+        node.connect(f); node = f; nodes.push(f);
+      }
+      node.connect(ctx.destination);
+      eqCtx = ctx; eqEl = el; eqPre = pre; eqNodes = nodes;
+      return true;
+    } catch (e) { eqCtx = null; eqEl = null; return false; }
+  }
+  // 把预设写进音效图：preamp 为负的 dB 预衰减（防正增益削波），未用到的滤波归零直通
+  function applyEqParams() {
+    if (!eqCtx) return;
+    const p = EQ_PRESETS[soundId()] || EQ_PRESETS.off;
+    try { eqPre.gain.value = p.preamp ? Math.pow(10, p.preamp / 20) : 1; } catch (e) {}
+    for (let i = 0; i < eqNodes.length; i++) {
+      const f = eqNodes[i], b = p.bands[i];
+      try {
+        if (b) { f.type = b.type || 'peaking'; f.frequency.value = b.f; f.Q.value = b.q || 0.7; f.gain.value = b.g; }
+        else { f.type = 'peaking'; f.frequency.value = 1000; f.Q.value = 0.7; f.gain.value = 0; }
+      } catch (e) {}
+    }
+  }
+  // 能放心设 crossOrigin 走音效的取链结果：网易云 CDN（qijieya / gdstudio 都带 ACAO:*）；本地文件 / 离线缓存是 blob 同源
+  function sndStreamOk(stream) {
+    if (!stream) return false;
+    if (/^blob:/.test(stream.url || '')) return true;
+    return stream.via === 'qijieya' || stream.via === 'gdstudio';
+  }
+  function sndEligible(track, stream) { return !!(track && !track.radio && soundOn() && sndStreamOk(stream)); }
+  // 只有网易云内置音源与本地文件才显示入口；QQ / 自定义音源 / 电台 / 直链不显示
+  function npSoundVisible(t) { return !!(t && !t.radio && (t.source === 'netease' || t.source === 'local')); }
+  // 换元素原地重播：接续播放位置。优先在 loadedmetadata（真正能 seek）时落点；play / 起播后再兜一次，确认到位才清除
+  function applyPendingSeek() {
+    if (!(pendingSeek > 0)) return;
+    const ps = pendingSeek;
+    try { audio.currentTime = ps; } catch (err) { return; }
+    ignoreWrapUntil = Date.now() + 800;
+    setTimeout(() => { if (pendingSeek === ps) pendingSeek = 0; }, 700);
+  }
+  function eqState() {
+    return {
+      on: audioCors, ctxState: eqCtx ? eqCtx.state : '', pre: eqPre ? eqPre.gain.value : null, elCors: !!(audio && audio.crossOrigin === 'anonymous'),
+      bands: eqNodes.map((f) => ({ type: f.type, f: f.frequency.value, q: f.Q.value, g: f.gain.value })),
+    };
+  }
+  // 换激活元素：音效走跨域元素（已挂 Web Audio 图），其余走普通元素；两个元素各自只绑一次事件
+  function setAudioCors(on) {
+    if (on) { if (!ensureEqGraph()) on = false; }
+    if (on === audioCors) { if (on) applyEqParams(); return; }
+    audioSwapping = true;
+    try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+    audio = on ? eqEl : plainAudio;
+    audioCors = !!on;
+    audioSwapping = false;
+    bindAudio();
+    applyEqParams();
+    if (window.MusicApp) window.MusicApp.audio = audio;
+  }
+  function applySoundPref(id, noSave) {
+    if (!EQ_PRESETS[id]) id = 'off';
+    S.prefs.sound = id;
+    if (!noSave) ls.set('prefs', S.prefs);
+    $$('.sound-opt').forEach((b) => b.classList.toggle('on', b.dataset.soundOpt === id));
+  }
+  function setSound(id) {
+    const before = soundId();
+    applySoundPref(id);
+    if (soundId() === before) return;
+    const nm = soundName();
+    renderNpSound();
+    renderMain();
+    if (soundOn() && ensureEqGraph()) { try { if (eqCtx.state === 'suspended') eqCtx.resume(); } catch (e) {} applyEqParams(); }
+    const t = S.current;
+    if (!t) { toast('音效：' + nm); return; }
+    if (t.radio) { toast('音效：' + nm + '（电台不走音效）'); return; }
+    if (soundOn() && S.stream && !sndStreamOk(S.stream)) { toast('音效：' + nm + '，当前音源不支持，切到网易云或本地歌曲生效', 3000); return; }
+    const live = !!(audioKey === t.key && S.stream && !S.loading);
+    if (!live) { toast('音效：' + nm + '，下一首起生效'); return; }
+    if (soundOn() === audioCors) { toast('音效：' + nm); return; }
+    // 激活元素要换（原声↔音效）：原地重接当前曲目并保持进度
+    startTrack(t, { autoplay: !audio.paused, seek: Math.max(0, audio.currentTime || 0) });
+    toast('音效：' + nm + '，正在切换…');
+  }
+  function renderNpSound() {
+    const wrap = $('#npv-sound-wrap');
+    if (!wrap) return;
+    const t = S.current;
+    if (!npSoundVisible(t)) { closeSoundMenu(); wrap.hidden = true; return; }
+    wrap.hidden = false;
+    const cur = soundId();
+    const unsupported = cur !== 'off' && S.stream && !sndStreamOk(S.stream);
+    const label = EQ_PRESETS[cur].name + (unsupported ? ' · 未生效' : '');
+    const txt = $('#npv-sound-txt');
+    if (txt) txt.textContent = label;
+    const btn = $('#npv-sound');
+    if (btn) { btn.title = '音效：' + label + '，点按切换'; btn.classList.toggle('off', cur === 'off' || unsupported); }
+    const menu = $('#npv-soundmenu');
+    if (menu) {
+      menu.innerHTML = '<div class="q-menu-h">音效 · 均衡器预设</div><div class="quality-opts">' + EQ_ORDER.map((id) =>
+        `<button type="button" class="quality-opt sound-opt ${cur === id ? 'on' : ''}" role="menuitemradio" aria-checked="${cur === id ? 'true' : 'false'}" data-act="set-sound" data-sound-opt="${id}"><span class="q-main"><b>${EQ_PRESETS[id].name}</b><span>${EQ_PRESETS[id].desc}</span></span><span class="q-radio" aria-hidden="true"></span></button>`).join('') + '</div>';
+    }
+  }
+  function openSoundMenu() {
+    const m = $('#npv-soundmenu'), b = $('#npv-sound');
+    if (!m) return;
+    renderNpSound();
+    m.hidden = false;
+    if (b) { b.setAttribute('aria-expanded', 'true'); b.classList.add('open'); }
+  }
+  function closeSoundMenu() {
+    const m = $('#npv-soundmenu'), b = $('#npv-sound');
+    if (!m) return;
+    m.hidden = true;
+    if (b) { b.setAttribute('aria-expanded', 'false'); b.classList.remove('open'); }
+  }
+  function toggleSoundMenu() {
+    const m = $('#npv-soundmenu');
+    if (!m) return;
+    if (m.hidden) openSoundMenu(); else closeSoundMenu();
+  }
 
   /* 桌面端（>980px，与 style.css 窄屏断点互补）：侧栏主导航，无「我的」聚合页 */
   const DESKTOP_MQ = window.matchMedia ? window.matchMedia('(min-width: 981px)') : { matches: false };
@@ -119,7 +339,7 @@
   const S = {
     view: isWide() ? 'search' : 'mine',
     theme: 'auto', themeChoice: 'auto', osTheme: '', accent: 'orange',
-    prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true },
+    prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off' },
     favorites: [], playlists: [], meting: [], links: [], local: [],
     lx: [], lxSaved: [], lxStatus: {}, lxTest: {}, lxCooldown: {}, lxCand: [],
     search: { q: '', state: 'idle', results: [], page: 0, more: true, err: '' },
@@ -164,11 +384,20 @@
       Promise.resolve(p).then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
     });
   }
-  const audio = new Audio();
-  audio.preload = 'metadata';
-  audio.playsInline = true;
-  audio.setAttribute('playsinline', '');
-  audio.setAttribute('webkit-playsinline', '');
+  function newAudioEl(cors) {
+    const a = new Audio();
+    if (cors) a.crossOrigin = 'anonymous';   // 音效走 Web Audio 需要 CORS 音频：主力音源（网易云 CDN / blob）都带 ACAO:*
+    a.preload = 'metadata';
+    a.playsInline = true;
+    a.setAttribute('playsinline', '');
+    a.setAttribute('webkit-playsinline', '');
+    return a;
+  }
+  const plainAudio = newAudioEl(false);     // 普通元素：不接音效，所有音源照旧直连能播
+  let audio = plainAudio;
+  let audioCors = false;                    // 当前 audio 是否跨域（音效）元素
+  let audioSwapping = false;                // 正在换元素
+  let pendingSeek = 0;                      // 换元素原地重播时要接续的播放位置（秒）
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const fmtTime = (sec) => {
@@ -294,9 +523,9 @@
       '</div>' +
       (DK
         ? '<div class="side-foot dk-slogan">Your Music, Your Way.</div>'
-        : '<div class="side-foot">音频、歌词只存在这台设备的浏览器里<br>换设备不会同步，也不会被上传</div>');
+        : '<div class="side-foot">数据仅存本机，不会上传</div>');
 
-    const SET_SUB_VIEWS = ['about', 'appearance', 'accent', 'cache'];
+    const SET_SUB_VIEWS = ['about', 'appearance', 'accent', 'quality', 'sound', 'cache'];
     const isMine = (v) => v === 'mine' || v === 'favorites' || v === 'playlists' || v === 'import-playlist' || v.indexOf('playlist:') === 0
       || v === 'sources' || v === 'radio-fav' || v === 'radio-import' || v === 'settings' || SET_SUB_VIEWS.indexOf(v) >= 0;
     const mnavs = [
@@ -310,15 +539,19 @@
       return `<button type="button" class="mchip ${on ? 'on' : ''}" data-view="${id}">${ic}<span>${label}</span></button>`;
     }).join('');
     document.body.classList.toggle('is-search', S.view === 'search');
-    document.body.classList.toggle('is-mine-top', S.view === 'mine');
+    // 手机端顶栏居中标题：只在窄屏的「我的」「本地」两页出现（桌面端与其余页不显示顶栏标题）
+    const topbarTitle = S.view === 'local' ? '本地音乐' : '我的';
+    document.body.classList.toggle('is-mine-top', !isWide() && (S.view === 'mine' || S.view === 'local'));
+    const topbarTitleEl = $('.mobile-top-title');
+    if (topbarTitleEl) topbarTitleEl.textContent = topbarTitle;
     const gear = $('#btn-settings');
-    if (gear) gear.classList.toggle('on', ['settings', 'sources', 'radio-import', 'about', 'appearance', 'accent', 'cache'].indexOf(S.view) >= 0);
+    if (gear) gear.classList.toggle('on', ['settings', 'sources', 'radio-import', 'about', 'appearance', 'accent', 'quality', 'sound', 'cache'].indexOf(S.view) >= 0);
   }
 
   const BACK_TITLE = {
     favorites: '我的收藏', playlists: '我的歌单', 'import-playlist': '导入歌单', sources: '自定义音源',
     'radio-fav': '我的电台', 'radio-import': '导入电台', settings: '设置', about: '关于',
-    appearance: '外观模式', accent: '主题颜色', cache: '离线缓存',
+    appearance: '外观模式', accent: '主题颜色', quality: '音质', sound: '音效', cache: '离线缓存',
   };
   function detailHeadHTML(title, opts) {
     opts = opts || {};
@@ -336,28 +569,28 @@
     if (v.indexOf('playlist:') === 0) {
       const p = S.playlists.find((x) => x.id === v.slice(9));
       return detailHeadHTML(p ? p.name : '歌单', {
-        sub: p ? p.tracks.length + ' 首 · 本地歌单' : '',
+        sub: p ? p.tracks.length + ' 首' : '',
         more: p ? `data-act="pl-more" data-id="${escAttr(p.id)}"` : '',
         play: p ? `data-act="play-pl" data-id="${escAttr(p.id)}"` : '',
       });
     }
     if (v === 'favorites') {
       return detailHeadHTML('我的收藏', {
-        sub: S.favorites.length + ' 首 · 收藏的是歌本身',
+        sub: S.favorites.length + ' 首',
         more: 'data-act="fav-more"',
         play: 'data-act="play-fav-all"',
       });
     }
     if (v === 'radio-fav') {
       return detailHeadHTML(BACK_TITLE[v], {
-        sub: (window.MusicRadio ? window.MusicRadio.favTracks().length : 0) + ' 个 · 收藏的是电台',
+        sub: (window.MusicRadio ? window.MusicRadio.favTracks().length : 0) + ' 个',
         more: 'data-act="radio-more" data-tab="fav"',
       });
     }
     if (v === 'radio-import') {
       return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="radio" data-tab="custom"', backLabel: '自定义电台' });
     }
-    if (v === 'about' || v === 'appearance' || v === 'accent' || v === 'cache') return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="settings"', backLabel: '设置' });
+    if (v === 'about' || v === 'appearance' || v === 'accent' || v === 'quality' || v === 'sound' || v === 'cache') return detailHeadHTML(BACK_TITLE[v], { back: 'data-view="settings"', backLabel: '设置' });
     return BACK_TITLE[v] ? detailHeadHTML(BACK_TITLE[v], {}) : '';
   }
 
@@ -382,7 +615,7 @@
     $('#p-mode').title = '播放模式：' + (MODE_LABEL[mode] || '');
 
     $('#np-title').textContent = t ? t.title : '未在播放';
-    $('#np-artist').textContent = t ? t.artist : '从搜索或本地导入开始';
+    $('#np-artist').textContent = t ? t.artist : '选一首歌开始';
     $('#np-cover').innerHTML = coverInner(t && t.cover);
     $('#np-badges').innerHTML = t
       ? srcBadge(t)
@@ -407,6 +640,8 @@
     $('#npv-mode').title = $('#p-mode').title;
 
     applyTitle(t);
+    renderNpQuality();
+    renderNpSound();
     renderCar();
     renderQueue();
   }
@@ -423,13 +658,19 @@
     el.hidden = false;
     el.innerHTML = `<div class="car-lyr-now">${esc(cur.text)}</div>${cur.sub ? `<div class="car-lyr-sub">${esc(cur.sub)}</div>` : ''}${nxt ? `<div class="car-lyr-next">${esc(nxt.text)}</div>` : ''}`;
   }
+  /* 封面图加载失败（链接失效 / 断网）：退回无封面的「标芯」样式 */
+  window.__carArtFail = (img) => { const p = img.parentNode; if (!p) return; p.classList.add('no-art'); p.innerHTML = ''; };
   function renderCar() {
     const t = S.current;
     $('#car-bg').innerHTML = t && t.cover ? `<img src="${escAttr(t.cover)}" alt="" onerror="this.remove()">` : '';
-    $('#car-disc-art').innerHTML = t && t.cover
-      ? `<img src="${escAttr(t.cover)}" alt="" onerror="this.remove()">`
-      : (t ? I.note : I.car);
-    $('#car-disc').classList.toggle('spin', !!(t && S.playing && !S.loading));
+    const artEl = $('#car-disc-art');
+    const hasCover = !!(t && t.cover);
+    artEl.classList.toggle('no-art', !hasCover);   /* 无封面：中心做「标芯」底纹，见 style.css .car-disc-art.no-art */
+    artEl.innerHTML = hasCover ? `<img src="${escAttr(t.cover)}" alt="" onerror="__carArtFail(this)">` : '';
+    const carSpin = !!(t && S.playing && !S.loading);
+    $('#car-disc').classList.toggle('spin', carSpin);
+    const carArm = $('#car-arm');
+    if (carArm) carArm.classList.toggle('on', carSpin);
     $('#car-title').textContent = t ? t.title : '还没有播放歌曲';
     $('#car-artist').textContent = t ? (t.artist + (t.album && !t.radio ? ' · ' + t.album : '')) : '先选一首歌，再进车载模式';
     const cp = $('#car-play');
@@ -448,6 +689,8 @@
   function openCar() {
     if (S.carOpen) return;
     closeRail();
+    closeQMenu();
+    closeSoundMenu();
     renderCar();
     setProgressUI(S.time || 0, S.dur || ((S.current && S.current.dur) || 0));
     S.carOpen = true;
@@ -545,7 +788,7 @@
     const chips = [];
     for (const id of availableSources()) {
       const on = srcOn(id);
-      const tip = id === 'kuwo' ? ' title="酷我：搜索结果来自内置接口；播放直链要洛雪脚本，脚本不通时会自动换网易云 / QQ 同款"' : '';
+      const tip = id === 'kuwo' ? ' title="酷我：取链需洛雪脚本，失败时自动换网易云 / QQ 同款"' : '';
       chips.push(`<button type="button" class="chip ${on ? 'on' : ''}" data-chip="src:${id}" aria-pressed="${on ? 'true' : 'false'}"${tip}><span class="dot dot-${BUILTIN[id].tone}"></span>${BUILTIN[id].name}</button>`);
     }
     for (const cs of S.meting) {
@@ -622,9 +865,9 @@
     const enabledNames = enabledSourceNames();
     let body = '';
     if (st.state === 'loading' && !st.results.length) {
-      body = `<div class="empty"><span class="spinner"></span><b>正在搜索「${esc(st.q)}」</b><p>同时问 ${esc(enabledNames.join(' / ') || '（没有启用的音源）')}，稍等片刻</p></div>`;
+      body = `<div class="empty"><span class="spinner"></span><b>正在搜索「${esc(st.q)}」</b></div>`;
     } else if (!st.q) {
-      body = `<div class="empty"><div class="eic">${I.search}</div><b>搜一首歌开始</b><p>在上面的搜索框输入歌名、歌手或专辑，回车。也可以切到「本地音乐」导入自己的音频，或到音源设置里添一个自己的音源。</p></div>`;
+      body = `<div class="empty"><div class="eic">${I.search}</div><b>搜一首歌开始</b></div>`;
     } else if (!st.results.length && st.state === 'done') {
       body = `<div class="empty"><div class="eic">${I.info}</div><b>没有结果</b><p>${esc(st.err || '换个关键词试试，或者检查一下音源开关')}</p></div>`;
     } else {
@@ -651,14 +894,14 @@
     const n = S.local.length;
     return `<section class="view">
       <div class="vhead">
-        <div><h2>本地音乐</h2><p class="vsub">${n ? n + ' 首 · ' : ''}音频与歌词只存在这台设备的浏览器里（IndexedDB），不会上传</p></div>
+        <div><h2>本地音乐</h2><p class="vsub">${n ? n + ' 首 · ' : ''}仅存本机，不会上传</p></div>
         <div class="vacts">
           <button type="button" class="btn" data-act="pick-files">${I.upload}<span>选择音频 / 歌词</span></button>
           <button type="button" class="btn" data-act="pick-dir">${I.folder}<span>选择文件夹</span></button>
           ${n ? `<button type="button" class="btn primary" data-act="play-local-all">${I.play}<span>播放全部</span></button>` : ''}
         </div>
       </div>
-      <div class="drop" id="drop">${I.upload}<div><b>把音频文件拖到这里</b>支持 mp3 / flac / m4a / wav / ogg / aac，同名 .lrc 会自动配成歌词</div></div>
+      <div class="drop" id="drop">${I.upload}<div><b>把音频文件拖到这里</b>支持 mp3 / flac / m4a / wav / ogg，同名 .lrc 自动配歌词</div></div>
       ${n ? `<div class="list">${S.local.map((t, i) => rowHTML(t, i, { local: true })).join('')}</div>` : ''}
     </section>`;
   }
@@ -751,39 +994,51 @@
   }
   function viewAppearance() {
     const cur = S.themeChoice || 'auto';
-    const desc = '「自动」跟随系统深浅色，在 Aunger OS 里跟随 OS 主题；也可以固定为浅色或深色。选择后立即生效，并保存在这台设备上。';
     if (isWide()) return `<section class="view set-view">
-      <div class="vhead"><div><h2>外观模式</h2><p class="vsub">自动 / 浅色 / 深色，选择后立即生效</p></div></div>
+      <div class="vhead"><div><h2>外观模式</h2><p class="vsub">自动 / 浅色 / 深色</p></div></div>
       <div class="sources"><div class="card">
-        <div class="card-h"><h3>外观模式</h3><span class="tag">${THEME_LABEL[cur] || '自动'}</span></div>
-        <p class="desc">${desc}</p>
+        <div class="card-h"><h3>外观模式</h3><span class="tag">${THEME_LABEL[cur] || '自动'}</span>${infoBtn('appearance')}</div>
         ${themeOptsHTML()}
       </div></div>
     </section>`;
     return `<section class="view set-view">
       <div class="mine-mods"><div class="mod">
-        <div class="mod-h"><b>外观模式</b></div>
-        <p class="desc">${desc}</p>
+        <div class="mod-h"><b>外观模式</b>${infoBtn('appearance')}</div>
         <div class="mod-theme solo">${themeOptsHTML()}</div>
       </div></div>
     </section>`;
   }
   function viewAccent() {
     const ac = accentInfo(S.accent);
-    const desc = '默认橙色，与深浅模式自由组合；选中的颜色会用于按钮、高亮、进度条等强调色，立即生效并保存在这台设备上。';
     if (isWide()) return `<section class="view set-view">
-      <div class="vhead"><div><h2>主题颜色</h2><p class="vsub">与深浅模式自由组合，选择后立即生效</p></div></div>
+      <div class="vhead"><div><h2>主题颜色</h2><p class="vsub">与深浅模式自由组合</p></div></div>
       <div class="sources"><div class="card">
-        <div class="card-h"><h3>主题颜色</h3><span class="tag">${esc(ac[1])}</span></div>
-        <p class="desc">${desc}</p>
+        <div class="card-h"><h3>主题颜色</h3><span class="tag">${esc(ac[1])}</span>${infoBtn('accent')}</div>
         ${accentOptsHTML()}
       </div></div>
     </section>`;
     return `<section class="view set-view">
       <div class="mine-mods"><div class="mod">
-        <div class="mod-h"><b>主题颜色</b></div>
-        <p class="desc">${desc}</p>
+        <div class="mod-h"><b>主题颜色</b>${infoBtn('accent')}</div>
         <div class="mod-accent solo">${accentOptsHTML()}</div>
+      </div></div>
+    </section>`;
+  }
+  function viewQuality() {
+    const cur = qualityTier();
+    const opts = `<div class="quality-opts">${QUALITY_OPTS.map(([id, name, sub]) =>
+      `<button type="button" class="quality-opt ${cur === id ? 'on' : ''}" data-act="set-quality" data-quality-opt="${id}"><span class="q-main"><b>${name}</b><span>${sub}</span></span><span class="q-radio" aria-hidden="true"></span></button>`).join('')}</div>`;
+    if (isWide()) return `<section class="view set-view">
+      <div class="vhead"><div><h2>音质</h2></div></div>
+      <div class="sources"><div class="card">
+        <div class="card-h"><h3>在线音质</h3><span class="tag">${QUALITY_SHORT[cur]}</span>${infoBtn('quality')}</div>
+        ${opts}
+      </div></div>
+    </section>`;
+    return `<section class="view set-view">
+      <div class="mine-mods"><div class="mod">
+        <div class="mod-h"><b>音质</b>${infoBtn('quality')}</div>
+        <div class="mod-quality solo">${opts}</div>
       </div></div>
     </section>`;
   }
@@ -797,13 +1052,33 @@
     return `<section class="view set-view"><div class="mine-mods">${card}</div></section>`;
   }
 
+  function viewSound() {
+    const cur = soundId();
+    const opts = `<div class="quality-opts">${EQ_ORDER.map((id) =>
+      `<button type="button" class="quality-opt sound-opt ${cur === id ? 'on' : ''}" data-act="set-sound" data-sound-opt="${id}"><span class="q-main"><b>${EQ_PRESETS[id].name}</b><span>${EQ_PRESETS[id].desc}</span></span><span class="q-radio" aria-hidden="true"></span></button>`).join('')}</div>`;
+    if (isWide()) return `<section class="view set-view">
+      <div class="vhead"><div><h2>音效</h2></div></div>
+      <div class="sources"><div class="card">
+        <div class="card-h"><h3>音效（均衡器）</h3><span class="tag">${EQ_PRESETS[cur].name}</span>${infoBtn('sound')}</div>
+        ${opts}
+      </div></div>
+    </section>`;
+    return `<section class="view set-view">
+      <div class="mine-mods"><div class="mod">
+        <div class="mod-h"><b>音效</b>${infoBtn('sound')}</div>
+        <div class="mod-quality solo">${opts}</div>
+      </div></div>
+    </section>`;
+  }
   function viewSettings() {
     const ac = accentInfo(S.accent);
     const th = S.themeChoice || 'auto';
     const rows = [
       dirRowHTML({ icon: I.sliders, title: '自定义音源', sub: 'Meting · 洛雪脚本 · 直链', view: 'sources' }),
-      dirRowHTML({ icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动') + '，可自动跟随系统', view: 'appearance' }),
-      dirRowHTML({ icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1] + '，与深浅模式自由组合', view: 'accent' }),
+      dirRowHTML({ icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动'), view: 'appearance' }),
+      dirRowHTML({ icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1], view: 'accent' }),
+      dirRowHTML({ icon: I.quality, title: '音质', sub: '当前：' + qualityShort(), view: 'quality' }),
+      dirRowHTML({ icon: I.tune, title: '音效', sub: '当前：' + soundName(), view: 'sound' }),
       DK ? dirRowHTML({ icon: I.download, title: '离线缓存', sub: dkCacheSummary(), view: 'cache' }) : '',
     ].filter(Boolean).join('');
     return `<section class="view mine-view single"><div class="mine-mods">
@@ -814,7 +1089,7 @@
       ${shellAvailable() ? `<div class="mod" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
       ${MU ? `<div class="mod" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
       <div class="mod">
-        <button type="button" class="dir-row" data-view="about"><span class="dir-ic">${I.info}</span><span class="dir-main"><b>关于 Ausic</b><span>版本、开源与反馈</span></span><span class="dir-arrow">›</span></button>
+        <button type="button" class="dir-row" data-view="about"><span class="dir-ic">${I.info}</span><span class="dir-main"><b>关于 Ausic</b><span>版本与链接</span></span><span class="dir-arrow">›</span></button>
       </div>
     </div></section>`;
   }
@@ -825,21 +1100,22 @@
     const ac = accentInfo(S.accent);
     const th = S.themeChoice || 'auto';
     return `<section class="view">
-      <div class="vhead"><div><h2>设置</h2><p class="vsub">外观主题与自定义音源</p></div></div>
+      <div class="vhead"><div><h2>设置</h2></div></div>
       <div class="sources">
         <div class="card">
           <div class="card-h"><h3>自定义音源</h3><span class="tag">本机</span></div>
-          <p class="desc">接入自己的音源，数据只存在这台设备的浏览器里；直播流与第三方电台列表在「在线电台 → 自定义电台」管理。</p>
           <div class="mini-list">
             <button type="button" class="src-row as-btn" data-view="sources">${I.sliders}<span class="s-grow"><span class="s-name">自定义音源</span></span><span class="s-meta">Meting · 洛雪脚本 · 直链</span><span class="dir-arrow">›</span></button>
           </div>
         </div>
-        ${setEntryHTML({ view: 'appearance', icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动') + '，可自动跟随系统 / OS 主题' })}
-        ${setEntryHTML({ view: 'accent', icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1] + '，与深浅模式自由组合' })}
+        ${setEntryHTML({ view: 'appearance', icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动') })}
+        ${setEntryHTML({ view: 'accent', icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1] })}
+        ${setEntryHTML({ view: 'quality', icon: I.quality, title: '音质', sub: '当前：' + qualityShort() })}
+        ${setEntryHTML({ view: 'sound', icon: I.tune, title: '音效', sub: '当前：' + soundName() })}
         ${shellAvailable() ? `<div class="card" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
         ${DK ? setEntryHTML({ view: 'cache', icon: I.download, title: '离线缓存', sub: dkCacheSummary() }) : ''}
         ${DK || MU ? `<div class="card" id="dk-update-card">${dkUpdateCardHTML()}</div>` : ''}
-        <button type="button" class="about-entry" data-view="about"><span class="about-entry-ic">${I.info}</span><span class="about-entry-main"><b>关于 Ausic</b><span>版本、开源与反馈</span></span><span class="dir-arrow">›</span></button>
+        <button type="button" class="about-entry" data-view="about"><span class="about-entry-ic">${I.info}</span><span class="about-entry-main"><b>关于 Ausic</b><span>版本与链接</span></span><span class="dir-arrow">›</span></button>
       </div>
     </section>`;
   }
@@ -856,21 +1132,21 @@
   function viewAbout() {
     const ver = UPD && UPD.version ? `<span class="about-ver">v${esc(UPD.version)}</span>` : '';   // 网页端没有版本号，也不加「网页版」徽标
     const links =
-      aboutLinkHTML(I.github, '代码仓库', 'GitHub · aunger01/Ausic', ABOUT_URL) +
-      aboutLinkHTML(I.download, '最新版本', 'GitHub Releases · 各端安装包', ABOUT_URL + '/releases') +
-      aboutLinkHTML(I.info, '问题反馈', 'GitHub Issues · 使用中的问题与建议', ABOUT_URL + '/issues');
+      aboutLinkHTML(I.github, '代码仓库', 'aunger01/Ausic', ABOUT_URL) +
+      aboutLinkHTML(I.download, '最新版本', '各端安装包', ABOUT_URL + '/releases') +
+      aboutLinkHTML(I.info, '问题反馈', '问题与建议', ABOUT_URL + '/issues');
     return `<section class="view about-view">
       <div class="about-hero">
         <img class="about-logo" src="app-logo.png" alt="Ausic">
         <div class="about-title"><b>Ausic</b>${ver}</div>
-        <p class="about-tag">一款干净的在线音乐播放器：搜索、歌单、歌词、电台、本地音乐与离线缓存，网页与各端同源。</p>
+        <p class="about-tag">搜索、歌单、歌词、电台、本地音乐与离线缓存。</p>
       </div>
       <div class="about-card">
         <h3>免费与学习</h3>
-        <p>本项目完全免费、代码开源。开发初衷只是学习与研究新技术，无付费、无广告、无引流。</p>
+        <p>完全免费、代码开源；无付费、无广告、无引流。</p>
       </div>
       <div class="about-links">${links}</div>
-      <p class="about-note">原始发布渠道仅 GitHub，其余渠道的转载或第三方修改版与作者无关。</p>
+      <p class="about-note">原始发布渠道仅 GitHub，转载或第三方修改版与作者无关。</p>
       <div class="about-foot">
         <a class="about-gh" href="${escAttr(ABOUT_URL)}" target="_blank" rel="noopener noreferrer" data-act="open-link" data-url="${escAttr(ABOUT_URL)}" title="在 GitHub 查看源码" aria-label="在 GitHub 查看源码">${I.github}</a>
         <span>© 2026 Ausic. All Rights Reserved.</span>
@@ -882,7 +1158,7 @@
     const list = S.favorites;
     return `<section class="view has-detail-head">
       <div class="vhead">
-        <div><h2>我的收藏</h2><p class="vsub">${list.length ? list.length + ' 首 · 收藏的是歌本身，换了音源也能找回同款' : '还没有收藏'}</p></div>
+        <div><h2>我的收藏</h2><p class="vsub">${list.length ? list.length + ' 首 · 收藏的是歌本身' : '还没有收藏'}</p></div>
         <div class="vacts">${list.length ? `<button type="button" class="btn primary" data-act="play-fav-all">${I.play}<span>播放全部</span></button>` : ''}<button type="button" class="btn ghost icon-only" data-act="fav-more" title="更多操作（导出）" aria-label="更多操作">${I.more}</button></div>
       </div>
       ${list.length
@@ -923,20 +1199,19 @@
           <div class="field" style="flex:1"><label for="import-name">歌单名称</label><input id="import-name" maxlength="40" value="${escAttr(st.name)}"></div>
           <button type="button" class="btn primary" data-act="save-playlist">${I.download}<span>导入 ${st.tracks.length} 首</span></button>
         </div>
-        <div class="form-msg">来自${st.server === 'tencent' ? 'QQ 音乐' : '网易云'} · 共 ${st.tracks.length} 首；导入后存为本机歌单，可重命名或删歌</div>
+        <div class="form-msg">来自${st.server === 'tencent' ? 'QQ 音乐' : '网易云'} · 共 ${st.tracks.length} 首</div>
         <div class="ip-list">${st.tracks.slice(0, 30).map((t, i) => `<div class="ip-row"><span class="ip-idx">${i + 1}</span><span class="ip-main"><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></div>`).join('')}${st.tracks.length > 30 ? `<div class="ip-more">……还有 ${st.tracks.length - 30} 首</div>` : ''}</div>
       </div>` : '';
     return `<section class="view">
-      <div class="vhead"><div><h2>导入歌单</h2><p class="vsub">把网易云 / QQ 音乐里分享的公开歌单搬进来</p></div></div>
+      <div class="vhead"><div><h2>导入歌单</h2><p class="vsub">网易云 / QQ 音乐公开歌单</p></div><div class="vacts">${infoBtn('importpl')}</div></div>
       <div class="import-card">
-        <p class="import-tip">在网易云音乐或 QQ 音乐里打开歌单 → 点「分享」→「复制链接」，粘贴到下面即可；也支持直接粘贴网易云歌单 ID。仅支持公开歌单，私密歌单请先设为公开。曲目由内置 Meting 服务读取，只把歌名、歌手保存在本机，不登录、不上传。</p>
         <div class="import-row">
           <input id="import-link" type="text" placeholder="粘贴分享出来的歌单链接，例如 music.163.com/#/playlist?id=… 或 y.qq.com/n/ryqq/playlist/…" autocomplete="off" spellcheck="false" value="${escAttr(st.link || '')}">
           <button type="button" class="btn primary" data-act="parse-playlist">${st.state === 'loading' ? '<span class="spinner"></span>' : I.search}<span>解析</span></button>
         </div>
-        <div class="form-msg ${st.state === 'error' ? 'err' : st.state === 'ready' ? 'ok' : ''}" id="import-msg">${esc(st.msg || '仅读取歌单列表，不登录、不上传任何账号信息')}</div>
+        <div class="form-msg ${st.state === 'error' ? 'err' : st.state === 'ready' ? 'ok' : ''}" id="import-msg">${esc(st.msg || '')}</div>
         ${preview}
-        <div class="import-restore"><span>有 Ausic 导出的 .json / .m3u8 文件？</span><button type="button" class="btn ghost" data-act="restore-json">${I.folder}<span>从备份恢复</span></button><button type="button" class="btn ghost" data-act="restore-m3u">${I.list}<span>从 M3U 导入</span></button></div>
+        <div class="import-restore"><span>已有备份？</span><button type="button" class="btn ghost" data-act="restore-json">${I.folder}<span>从备份恢复</span></button><button type="button" class="btn ghost" data-act="restore-m3u">${I.list}<span>从 M3U 导入</span></button></div>
       </div>
     </section>`;
   }
@@ -1006,11 +1281,11 @@
     const label = isRadio ? (kind === 'radioCustom' ? '自定义电台' : '我的电台收藏') : (kind === 'favorites' ? '我的收藏' : '歌单');
     const unit = isRadio ? '个电台' : '首';
     const m3uTip = isRadio
-      ? '.m3u8，直播流列表，VLC / PotPlayer 打开即可收听；部分电台受跨域或防盗链限制；支持导回 Ausic（导入歌单 → 从 M3U 导入）'
-      : '.m3u8，可用 VLC / PotPlayer 等播放器打开；仅包含当前有直链的曲目，链接可能会过期；支持导回 Ausic（导入歌单 → 从 M3U 导入）';
+      ? '.m3u8，直播流列表，VLC / PotPlayer 可播；可再导回 Ausic'
+      : '.m3u8，VLC / PotPlayer 可播；仅含有直链的曲目，链接可能过期';
     const jsonTip = isRadio
-      ? '.json，完整保留电台名称、直播流地址、标签与封面，可在「导入歌单 → 从备份恢复」导回'
-      : '.json，完整保留歌名、歌手、来源与自定义歌词，可在「导入歌单 → 从备份恢复」导回';
+      ? '.json，完整保留电台信息，可导回 Ausic'
+      : '.json，完整保留歌名、歌手、来源与歌词，可导回 Ausic';
     openModal('导出' + label, `
       <div class="export-card">
         <p class="export-tip"><b>${esc(name)}</b> · 共 ${list.length} ${unit}，选择格式保存到本机：</p>
@@ -1173,9 +1448,9 @@
     openModal('从 M3U 导入', `
       <div class="export-card">
         <p class="export-tip">解析到 <b>${d.entries.length}</b> 条地址（来自 <b>${esc(d.name)}</b>），选择导回位置：</p>
-        <button type="button" class="export-opt" data-act="m3u-apply" data-target="playlist">${I.list}<span><b>新建为歌单</b><small>按直链曲目保存；M3U 只含名称与地址，导回后无封面与歌词，旧直链可能已过期</small></span></button>
-        <button type="button" class="export-opt" data-act="m3u-apply" data-target="radioFav">${I.radio}<span><b>导入到「我的电台收藏」</b><small>适合电台流列表，按地址去重合并，不会新建歌单</small></span></button>
-        <button type="button" class="export-opt" data-act="m3u-apply" data-target="radioCustom">${I.radio}<span><b>导入到「自定义电台」</b><small>适合自己维护的直播流列表，在「在线电台 → 自定义电台」查看</small></span></button>
+        <button type="button" class="export-opt" data-act="m3u-apply" data-target="playlist">${I.list}<span><b>新建为歌单</b><small>按直链保存；无封面与歌词，旧直链可能过期</small></span></button>
+        <button type="button" class="export-opt" data-act="m3u-apply" data-target="radioFav">${I.radio}<span><b>导入到「我的电台收藏」</b><small>按地址去重合并到电台收藏</small></span></button>
+        <button type="button" class="export-opt" data-act="m3u-apply" data-target="radioCustom">${I.radio}<span><b>导入到「自定义电台」</b><small>添加到自定义电台</small></span></button>
         <div class="ip-list">${preview}</div>
       </div>`, '');
   }
@@ -1215,7 +1490,7 @@
     if (!p) return `<section class="view"><div class="empty"><div class="eic">${I.info}</div><b>歌单不存在</b><p>它可能已经被删除了</p></div></section>`;
     return `<section class="view has-detail-head">
       <div class="vhead">
-        <div><h2>${esc(p.name)}</h2><p class="vsub">${p.tracks.length} 首 · 本地歌单</p></div>
+        <div><h2>${esc(p.name)}</h2><p class="vsub">${p.tracks.length} 首</p></div>
         <div class="vacts">
           ${p.tracks.length ? `<button type="button" class="btn primary" data-act="play-pl" data-id="${p.id}">${I.play}<span>播放全部</span></button>` : ''}
           <button type="button" class="btn ghost icon-only" data-act="pl-more" data-id="${p.id}" title="更多操作（重命名 / 导出 / 删除）" aria-label="更多操作">${I.more}</button>
@@ -1253,6 +1528,41 @@
       title: '直链曲目说明',
       body: `<p>手里有音频直链（自己的 NAS、对象存储、朋友给的地址）时，填进来就当一首歌播。</p>
         <p>歌词可以给地址（<code>https://…/song.lrc</code>），也可以直接粘贴多行 LRC 文本（<code>[00:12.00]歌词…</code>）。</p>`,
+    },
+    appearance: {
+      title: '外观模式说明',
+      body: `<p>「自动」跟随系统深浅色；在 Aunger OS 里跟随 OS 主题。也可以固定为浅色或深色。</p>
+        <p>选择后立即生效，并保存在这台设备上。</p>`,
+    },
+    accent: {
+      title: '主题颜色说明',
+      body: `<p>默认橙色，与深浅模式自由组合；用于按钮、高亮、进度条等强调色。</p>
+        <p>选择后立即生效，并保存在这台设备上。</p>`,
+    },
+    quality: {
+      title: '音质说明',
+      body: `<p>只影响在线歌曲的取链音质：标准 128k 更省流量；高品质 320k 为默认，与原有播放一致；无损 FLAC 单曲约 20–60 MB。</p>
+        <p>QQ 音乐与自定义音源由接口按可用音质返回，不受此项影响。切换后从下一首开始生效。</p>`,
+    },
+    sound: {
+      title: '音效说明',
+      body: `<p>用内置均衡器给声音加一点味道，全部在本地用 Web Audio 实时处理，不上传、不改文件；默认「原声」不做任何修饰。</p>
+        <p>只对网易云在线歌曲与本地文件生效；QQ 音乐、自定义音源、电台与直链维持原样。戴着耳机效果最明显，切换后当前歌曲会原地重接（保持进度）。</p>`,
+    },
+    cache: {
+      title: '离线缓存说明',
+      body: `<p>开启后，播放过的在线歌曲会在本机留一份，下次直接读本地、断网也能听；本地导入与电台直播流不占缓存。</p>
+        <p>超出上限时自动清理最久没听的歌曲；关闭后不再缓存新歌，已缓存的仍可管理或导出。</p>`,
+    },
+    importpl: {
+      title: '导入歌单说明',
+      body: `<p>在网易云音乐或 QQ 音乐里打开歌单 → 点「分享」→「复制链接」，粘贴进来即可；也支持直接粘贴网易云歌单 ID。</p>
+        <p>仅支持公开歌单，私密歌单请先设为公开。曲目由内置 Meting 服务读取，只把歌名、歌手保存在本机，不登录、不上传。</p>`,
+    },
+    radioimport: {
+      title: '导入电台说明',
+      body: `<p>添加自己的直播流：HTTPS 的 MP3 / AAC / OGG 直链最稳；HLS（.m3u8）仅在 Safari 原生可播。</p>
+        <p>也可从 M3U 播放列表或 JSON 备份导回，地址只存在这台设备的浏览器里，不会上传。</p>`,
     },
   };
   const infoBtn = (id) => `<button type="button" class="info-btn" data-act="src-info" data-info="${id}" title="查看详细说明" aria-label="查看详细说明">?</button>`;
@@ -1317,22 +1627,20 @@
       </div>`).join('') : '';
 
     return `<section class="view">
-      <div class="vhead"><div><h2>自定义音源</h2><p class="vsub">在线音源走公开接口，更多玩法自己接入</p></div></div>
+      <div class="vhead"><div><h2>自定义音源</h2><p class="vsub">内置音源与自定义接入</p></div></div>
       <div class="sources">
 
         <div class="card">
           <div class="card-h"><h3>内置在线音源</h3><span class="tag">开箱即用</span>${infoBtn('builtin')}</div>
-          <p class="desc">浏览器直连公开接口，会员歌自动换平台找同款。</p>
           <div class="mini-list">${builtin}</div>
           <label class="src-row chk-row">
             <input type="checkbox" id="pref-auto-rescue" ${S.prefs.autoRescue !== false ? 'checked' : ''}>
-            <span class="s-grow"><span class="s-name chk-t">拿不到直链时，自动去别的平台找同款</span><span class="s-meta">关掉后直接提示失败，不再自动换平台</span></span>
+            <span class="s-grow"><span class="s-name chk-t">拿不到直链时，自动去别的平台找同款</span></span>
           </label>
         </div>
 
         <div class="card">
           <div class="card-h"><h3>Meting 兼容服务</h3><span class="tag">自定义</span>${infoBtn('meting')}</div>
-          <p class="desc">填入自己的 Meting 地址，作为可选音源出现在搜索页。</p>
           <div class="form-grid three">
             <div class="field"><label>名称</label><input id="m-name" placeholder="例如：我的 Meting" maxlength="20"></div>
             <div class="field"><label>接口地址</label><input id="m-base" placeholder="https://example.com/meting/" spellcheck="false"></div>
@@ -1344,7 +1652,6 @@
 
         <div class="card">
           <div class="card-h"><h3>洛雪音乐音源（脚本）</h3><span class="tag exp">实验性</span>${infoBtn('lx')}</div>
-          <p class="desc">导入洛雪 <code>.js</code> 脚本，为网易云 / QQ / 酷我取直链。</p>
           <div class="lx-url-row">
             <input id="lx-url" type="url" placeholder="贴脚本地址：https://…/render_api.js，或订阅 JSON（{plugins:[{name,url}]}）" spellcheck="false">
             <button type="button" class="btn primary" data-act="import-lx-url">${I.link}<span>在线导入</span></button>
@@ -1359,7 +1666,6 @@
 
         <div class="card">
           <div class="card-h"><h3>直链曲目</h3><span class="tag">自建</span>${infoBtn('link')}</div>
-          <p class="desc">填音频直链当一首歌播，歌词可填地址或贴 LRC。</p>
           <div class="form-grid">
             <div class="field"><label>歌名</label><input id="l-title" placeholder="歌名" maxlength="60"></div>
             <div class="field"><label>歌手（可选）</label><input id="l-artist" placeholder="歌手" maxlength="40"></div>
@@ -1380,7 +1686,7 @@
     const arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>';
     if (v === 'import-playlist') return `<div class="desk-back"><button type="button" data-view="playlists">${arrow}<span>返回歌单</span></button></div>`;
     if (v === 'radio-import') return `<div class="desk-back"><button type="button" data-view="radio" data-tab="custom">${arrow}<span>返回自定义电台</span></button></div>`;
-    if (v !== 'sources' && v !== 'about' && v !== 'appearance' && v !== 'accent' && v !== 'cache') return '';
+    if (v !== 'sources' && v !== 'about' && v !== 'appearance' && v !== 'accent' && v !== 'quality' && v !== 'sound' && v !== 'cache') return '';
     return `<div class="desk-back"><button type="button" data-view="settings">${arrow}<span>返回设置</span></button></div>`;
   }
 
@@ -1402,9 +1708,11 @@
     else if (v === 'about') html = viewAbout();
     else if (v === 'appearance') html = viewAppearance();
     else if (v === 'accent') html = viewAccent();
+    else if (v === 'quality') html = viewQuality();
+    else if (v === 'sound') html = viewSound();
     else if (v === 'cache') html = viewCache();
     else html = viewSearch();
-    main.classList.toggle('desk-sub', isWide() && (v === 'sources' || v === 'radio-import' || v === 'import-playlist' || v === 'about' || v === 'appearance' || v === 'accent' || v === 'cache'));
+    main.classList.toggle('desk-sub', isWide() && (v === 'sources' || v === 'radio-import' || v === 'import-playlist' || v === 'about' || v === 'appearance' || v === 'accent' || v === 'quality' || v === 'sound' || v === 'cache'));
     main.innerHTML = deskBackHTML(v) + mineHeaderHTML() + html;
     if (DK && (v === 'settings' || v === 'cache')) refreshDkSettings();
     syncRows();
@@ -1579,7 +1887,8 @@
     if (prev) setTimeout(() => { try { URL.revokeObjectURL(prev); } catch (e) {} }, 5000);
   }
 
-  const streamKey = (t) => String(t.key || '') + '|' + (t.source || '') + '|' + (t.id || '');
+  // 音质档位也进键：换档后旧档位预取的直链不会被新档位复用
+  const streamKey = (t) => String(t.key || '') + '|' + (t.source || '') + '|' + (t.id || '') + '|' + qualityTier();
   function takeStreamCache(t) {
     const k = streamKey(t);
     const hit = streamCache.get(k);
@@ -1618,14 +1927,15 @@
     }
     if (track.source === 'link') return { url: track.url, quality: '直链', verified: false, via: 'link' };
     if (track._apiUrl) return { url: H.https(track._apiUrl), quality: '歌单音源', verified: false, via: 'meting' };
+    const tier = qualityTier();   // 设置 → 音质：std / high / lossless，只对在线曲目取链生效
     if (track.source === 'meting') {
       const cs = S.meting.find((c) => c.id === track.csId);
       if (!cs) throw new Error('这个自定义音源已被删除');
-      return metingProvider(cs).stream(track);
+      return metingProvider(cs).stream(track, { quality: tier });
     }
     const b = BUILTIN[track.source];
     if (!b) throw new Error('不认识的音源类型');
-    return b.stream(track);
+    return b.stream(track, { quality: tier });
   }
 
   // 返回 { stream, by, errs }：stream 为 null 时 errs 里带着失败原因，便于直接告诉用户
@@ -1696,12 +2006,15 @@
         dkCachePut(track, stream.url);
       }
     }
+    // 音效：网易云（qijieya / gdstudio）/ 本地 / 离线缓存的音频带 CORS 或是同源 blob，切到挂了 Web Audio 图的跨域元素；其余音源（电台、QQ、自定义、外链）回到普通元素照旧直连
+    setAudioCors(sndEligible(track, { url: playUrl, via: stream.via }));
     S.stream = stream;
     audioKey = track.key;
     // 播放时持续 loop=避免自然 ended 让 iOS 关闭后台音频会话；切歌由 timeupdate 回绕检测完成
     audio.loop = !track.radio;
     audio.preload = track.radio ? 'none' : 'metadata';
     try {
+    if (audioCors && eqCtx && eqCtx.state === 'suspended') { try { eqCtx.resume(); } catch (err) {} }
     audio.src = playUrl;
     if (track.hls && !audio.canPlayType('application/vnd.apple.mpegurl')) {
       toast('HLS 直播流需 Safari 原生播放；Chrome / Edge 通常因跨域限制连不上，建议换 MP3 / AAC 电台', 3600);
@@ -1711,6 +2024,7 @@
       // 直播流 / 失效直链可能让 audio.play() 永久挂起，必须加超时把加载圈收回来
       if (autoplay) await withTimeout(audio.play(), track.radio ? 12000 : 15000, '播放启动超时（音源无响应）');
       if (my !== token) return;
+      applyPendingSeek();
       wantPlay = !audio.paused;
       lastAudioTime = audio.currentTime || 0;
       setLoading(false);
@@ -1735,6 +2049,7 @@
     failureHandled = false;
     radioRetry = 0;
     lxTried = false;
+    pendingSeek = 0;
     S.current = track;
     setLoading(true);
     S.playing = false;
@@ -1772,6 +2087,7 @@
       catch (e) { if (my === token) failCurrent(track, my, e); return; }
     }
     if (my !== token) return;
+    pendingSeek = opts.seek > 0 ? opts.seek : 0;
     await playStream(track, stream, my, opts.autoplay !== false);
   }
 
@@ -1930,7 +2246,11 @@
 
   /* ---------------- <audio> 事件 ---------------- */
   function bindAudio() {
+    if (audio.__auBound) return;
+    audio.__auBound = true;
     audio.addEventListener('play', () => {
+      if (audioCors && eqCtx && eqCtx.state === 'suspended') { try { eqCtx.resume(); } catch (err) {} }
+      applyPendingSeek();
       radioRetry = 0; wantPlay = true; S.playing = true;
       if (shellAvailable()) { DK.shellSetPlaying(true); pushShellMedia(null, true); }   // 任务栏缩略图按钮 / 系统媒体卡片切到「暂停」
       lastAudioTime = audio.currentTime || 0;
@@ -1962,6 +2282,7 @@
     });
     audio.addEventListener('loadedmetadata', () => {
       lastAudioTime = audio.currentTime || 0;
+      applyPendingSeek();
       pushShellMedia();
       if (S.current && isFinite(audio.duration) && audio.duration > 0) {
         S.dur = audio.duration;
@@ -1978,6 +2299,7 @@
     });
     audio.addEventListener('seeked', () => { pushShellMedia(); });
     audio.addEventListener('error', () => {
+      if (audioSwapping) return;
       if (S.loading || !S.current || audioKey !== S.current.key) return;
       if (!audio.error) return;
       // 电台直播流偶发断线：自动重连最多 2 次，仍不通再报失败
@@ -2272,14 +2594,14 @@
     const rg = dkLimitRange(st);
     const over = !!(st && st.limit > rg.maxGB * DK_GB);
     const desc = on
-      ? `播放过的在线歌曲会在本机留一份，下次直接读本地、断网也能听；本地导入与电台直播流不占缓存。超出上限时自动清理最久没听的歌曲；关闭后不再缓存新歌，已缓存的仍可管理。${free ? `目录所在磁盘剩余 <b>${esc(free)}</b>${tight ? ` <span class="dk-warn">${esc(tight.replace(/[（）]/g, ''))}</span>` : ''}` : ''}`
-      : `默认关闭，不会缓存任何歌曲。开启后，播放过的在线歌曲会在本机留一份，下次直接读本地、断网也能听；本地导入与电台直播流不占缓存。${st && st.count ? `已有 <b>${st.count}</b> 首缓存（${fmtBytes(st.bytes)}）保留在本地，可随时启用、管理或导出。` : ''}${free ? `目录所在磁盘剩余 <b>${esc(free)}</b>` : ''}`;
-    return `<div class="card-h"><h3>离线缓存</h3><span class="tag">${esc(tag)}</span><label class="dk-switch"><input type="checkbox" id="dk-cache-enabled" role="switch"${on ? ' checked' : ''}><span class="dk-switch-track" aria-hidden="true"></span><span class="dk-switch-label">${on ? '已开启' : '已关闭'}</span></label></div>
+      ? `播放过的在线歌曲会在本机留一份，断网也能听。${free ? `磁盘剩余 <b>${esc(free)}</b>${tight ? ` <span class="dk-warn">${esc(tight.replace(/[（）]/g, ''))}</span>` : ''}` : ''}`
+      : `开启后，播放过的在线歌曲会在本机留一份，断网也能听。${st && st.count ? `已有 <b>${st.count}</b> 首缓存。` : ''}${free ? `磁盘剩余 <b>${esc(free)}</b>` : ''}`;
+    return `<div class="card-h"><h3>离线缓存</h3><span class="tag">${esc(tag)}</span>${infoBtn('cache')}<label class="dk-switch"><input type="checkbox" id="dk-cache-enabled" role="switch"${on ? ' checked' : ''}><span class="dk-switch-track" aria-hidden="true"></span><span class="dk-switch-label">${on ? '已开启' : '已关闭'}</span></label></div>
       <p class="desc">${desc}</p>
       ${st ? `<div class="dk-limit">
         <div class="dk-limit-head"><span>缓存上限</span><b id="dk-limit-val">${fmtBytes(st.limit)}</b></div>
         <input type="range" id="dk-limit-range" class="dk-range" min="${rg.minGB}" max="${rg.maxGB}" step="1" value="${rg.curGB}" aria-label="缓存上限（GB）"${on ? '' : ' disabled'}>
-        <div class="dk-limit-foot"><span>最少 ${rg.minGB} GB</span><span>最多 ${rg.maxGB} GB（按磁盘剩余的一半，封顶 ${DK_LIMIT_CAP_GB} GB）</span></div>
+        <div class="dk-limit-foot"><span>最少 ${rg.minGB} GB</span><span>最多 ${rg.maxGB} GB</span></div>
         ${over ? `<span class="dk-warn">当前上限 ${fmtBytes(st.limit)} 已超出磁盘可用空间的一半，建议调低</span>` : ''}
       </div>` : ''}
       ${st ? `<div class="dk-dir"><span class="dk-dir-label">存放位置</span><span class="dk-dir-path" title="${escAttr(st.dir || '')}">${esc(st.dir || '—')}</span>${isDesk ? `<div class="dk-acts">
@@ -2294,18 +2616,18 @@
   function dkUpdateCardHTML() {
     const u = S.dkUpdate || {};
     const cur = UPD && UPD.version ? 'v' + UPD.version : '…';
-    let tag = '待检测', desc = `当前版本 ${esc(cur)}。启动时会自动检查一次，也可以现在手动检查。`;
+    let tag = '待检测', desc = `当前版本 ${esc(cur)}，启动时自动检查一次。`;
     let acts = `<button type="button" class="btn ghost" data-act="check-update"${u.state === 'checking' ? ' disabled' : ''}>${I.search}<span>${u.state === 'checking' ? '正在检查…' : '检查更新'}</span></button>`;
     if (u.state === 'new') {
       tag = '有新版本 v' + esc(u.latest || '');
-      desc = `当前版本 ${esc(cur)}，GitHub 已发布 <b>v${esc(u.latest || '')}</b>。点「下载更新」可在应用内选择加速 / 直链下载并直接安装，本地歌单、收藏${DK ? '与缓存' : ''}都会保留。`;
+      desc = `当前 ${esc(cur)} → <b>v${esc(u.latest || '')}</b>，应用内下载安装，本地数据保留。`;
       acts += `<button type="button" class="btn primary" data-act="open-update">${I.download}<span>下载更新</span></button>`;
     } else if (u.state === 'latest') {
       tag = '已是最新';
-      desc = `当前版本 ${esc(cur)}，已是最新正式版。`;
+      desc = `当前 ${esc(cur)}，已是最新。`;
     } else if (u.state === 'error') {
       tag = '检查失败';
-      desc = `当前版本 ${esc(cur)}，检查更新失败：${esc(u.error || '网络不可用')}。稍后可再试。`;
+      desc = `当前 ${esc(cur)}，检查失败：${esc(u.error || '网络不可用')}`;
     }
     return `<div class="card-h"><h3>版本更新</h3><span class="tag">${tag}</span></div>
       <p class="desc">${desc}</p>
@@ -2317,7 +2639,7 @@
   function dkShellCardHTML() {
     const cur = (S.shell && S.shell.closeAction) || 'ask';
     return `<div class="card-h"><h3>关闭窗口时</h3><span class="tag">客户端</span></div>
-      <p class="desc">点窗口关闭按钮时怎么处理：「最小化到托盘」会隐藏窗口、音乐继续在后台播放，之后双击托盘图标或从托盘菜单的「显示主界面」恢复；「直接退出」会停止播放并结束程序。选「每次询问」时每次关闭都会弹窗，弹窗里可以勾选记住选择，之后也能在这里修改。</p>
+      <p class="desc">「最小化到托盘」：隐藏窗口、音乐继续播放；「直接退出」：停止播放并结束程序；「每次询问」：每次关闭都弹窗确认。</p>
       <div class="theme-opts">${SHELL_CLOSE_OPTS.map(([id, label]) =>
         `<button type="button" class="theme-opt ${cur === id ? 'on' : ''}" data-act="set-close-action" data-close-opt="${id}">${label}</button>`).join('')}</div>`;
   }
@@ -2435,10 +2757,10 @@
     const meta = [cur ? `当前 ${cur}` : '', u.assetName || '', u.assetSize ? fmtMB(u.assetSize) : ''].filter(Boolean).join(' · ');
     const idle = !updDl || updDl.state === 'idle';
     const iosTip = isIOSUA()
-      ? 'iOS 端下载的 IPA 先存到 App 沙盒的 Documents/updates；自签 / LiveContainer 等环境下「文件」App 里看不到也没关系，下载完点「存储到文件」，自己选 iCloud Drive 或「我的 iPhone」里的目录保存（导出后 App 内不留副本），再用 AltStore / SideStore / Sideloadly 等自签工具安装。 '
+      ? 'iOS 为未签名 IPA：下载后点「存储到文件」保存，再用 AltStore / SideStore / Sideloadly 等自签工具安装。 '
       : '';
     const tip = idle
-      ? `<div class="upd-chan-tip">${iosTip}<b>加速下载</b>：经 GitHub 加速镜像，国内网络更快（镜像挂了会自动换下一个）；<b>直链下载</b>：直接从 GitHub 官方下载，适合海外网络或镜像不可用时。下载完成后会自动校验 SHA-256。</div>`
+      ? `<div class="upd-chan-tip">${iosTip}<b>加速下载</b>：经 GitHub 镜像，国内更快；<b>直链下载</b>：GitHub 官方。下载后校验 SHA-256。</div>`
       : '';
     return `<div class="upd-head">
         <div class="upd-title"><span class="upd-badge">新版本</span><b>v${esc(u.latest || '')}</b></div>
@@ -3398,6 +3720,16 @@
         toast('主题色：' + (a ? a[1] : S.accent));
         return true;
       }
+      case 'set-quality': {
+        setQuality(el.dataset.qualityOpt);
+        closeQMenu();
+        return true;
+      }
+      case 'set-sound': {
+        setSound(el.dataset.soundOpt);
+        closeSoundMenu();
+        return true;
+      }
       case 'new-playlist': openNewPlaylistModal(); return true;
       case 'import-playlist': switchView('import-playlist'); return true;
       case 'parse-playlist': parseImportPlaylist(); return true;
@@ -3656,6 +3988,8 @@
   }
   function closeNpv() {
     if (!S.npvOpen) return;
+    closeQMenu();
+    closeSoundMenu();
     const lyrics = $('#lyrics');
     if (lyrics) $('#rail-lyric').appendChild(lyrics);
     S.npvOpen = false;
@@ -3664,6 +3998,11 @@
   }
 
   function bindEvents() {
+    /* ---- 音效：已选音效时，任何一次点击（用户手势内）顺手把 AudioContext 唤醒/建好，避免异步起播时被浏览器挂起 ---- */
+    document.addEventListener('click', () => {
+      if (!soundOn()) return;
+      if (ensureEqGraph() && eqCtx && eqCtx.state === 'suspended') { try { eqCtx.resume(); } catch (e) {} }
+    });
     /* ---- 点击委托 ---- */
     document.addEventListener('click', (e) => {
       const t = e.target;
@@ -3784,6 +4123,13 @@
       if (S.current) openTrackMenu(S.current);
       else toast('还没有在播放的内容');
     });
+    $('#npv-qual').addEventListener('click', () => toggleQMenu());
+    $('#npv-sound').addEventListener('click', () => toggleSoundMenu());
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+      if (!(t instanceof Element) || !t.closest('#npv-qual-wrap')) closeQMenu();
+      if (!(t instanceof Element) || !t.closest('#npv-sound-wrap')) closeSoundMenu();
+    });
     $('#npv-queue2').addEventListener('click', () => openRail('queue'));
     let npvTouchY = null;
     $('#npv').addEventListener('touchstart', (e) => {
@@ -3803,8 +4149,10 @@
     bindSlider($('#car-bar'), onSeek);
     const discWrap = $('#car-disc-wrap');
     let carSwipe = null;
+    let carSwapEnd = null;   // 当前换碟过场的收尾函数（过场未完就再次按下时立即结算）
     discWrap.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
+      if (carSwapEnd) carSwapEnd();   // 上一轮换碟还没落地：直接结算（避免过场定时清理在拖拽途中介入→pointercancel）
       carSwipe = { x: e.clientX, y: e.clientY, id: e.pointerId, ok: true };
       discWrap.style.transition = 'none';
       try { discWrap.setPointerCapture(e.pointerId); } catch (err) {}
@@ -3813,17 +4161,59 @@
       if (!carSwipe || e.pointerId !== carSwipe.id) return;
       const dx = e.clientX - carSwipe.x, dy = e.clientY - carSwipe.y;
       if (Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx)) carSwipe.ok = false;
-      if (carSwipe.ok) discWrap.style.transform = `translateX(${Math.max(-40, Math.min(40, dx * .35))}px)`;
+      if (carSwipe.ok) discWrap.style.transform = `translateX(${Math.max(-72, Math.min(72, dx * .5))}px)`;
     });
+    /* 滑动换歌「换碟」：旧碟整张滑出去、新碟从另一侧滑进来（只有手指滑动触发；按钮 / 自动连播仍是原地换封面） */
+    const carSwapSlide = (dir) => {
+      const disc = $('#car-disc');
+      const go = () => {
+        if (dir > 0) { next(); return; }
+        // 右滑「上一首」= 换回上一张碟：不走 prev() 的「已播 >3 秒就重播当前」分支（换碟动效里碟都换走了，却还是同一首会很怪）
+        const n = nextIndex(-1);
+        if (n >= 0) playIndex(n);
+      };
+      const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (!disc || reduce || document.hidden || discWrap.classList.contains('cd-swapping')) {
+        // 不播过场（或上一轮换碟还没落地）：直接切歌，顺手把拖拽位移归位
+        discWrap.style.transition = ''; discWrap.style.transform = ''; go(); return;
+      }
+      const D = 440;
+      const left = dir > 0;   // 下一首：旧碟往左飞走、新碟自右而入；上一首镜像
+      // 1) 旧碟克隆一张压在原位（封面 / 标芯、同心纹原样），整张滑出去
+      const ghost = disc.cloneNode(true);
+      ghost.removeAttribute('id');
+      ghost.classList.add('cd-ghost', left ? 'cd-out-l' : 'cd-out-r');
+      ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+      discWrap.appendChild(ghost);
+      discWrap.classList.add('cd-swapping');
+      // 2) 切歌：renderCar 同步把新歌的封面 / 标芯换进真碟
+      go();
+      // 3) 新碟先停转、从另一侧滑入正中；落定后撤掉类，交还自转（播放中会接着转起来）
+      disc.classList.add('cd-hold', left ? 'cd-in-r' : 'cd-in-l');
+      // 拖着的那点位移顺手归位（与换碟同一缓动）
+      discWrap.style.transition = 'transform ' + D + 'ms cubic-bezier(.4,0,.2,1)';
+      discWrap.style.transform = '';
+      const done = () => {
+        if (carSwapEnd !== done) return;
+        carSwapEnd = null;
+        if (ghost.parentNode) ghost.remove();
+        disc.classList.remove('cd-hold', 'cd-in-r', 'cd-in-l');
+        discWrap.classList.remove('cd-swapping');
+        discWrap.style.transition = ''; discWrap.style.transform = '';   // 过场结束顺手把拖拽位移归位（正常已归零，此处兜底）
+      };
+      carSwapEnd = done;
+      setTimeout(done, D + 40);
+    };
     const endCarSwipe = (e) => {
       if (!carSwipe || e.pointerId !== carSwipe.id) return;
       const dx = e.clientX - carSwipe.x, dy = e.clientY - carSwipe.y, ok = carSwipe.ok;
       carSwipe = null;
+      if (ok && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        carSwapSlide(dx < 0 ? 1 : -1);   // 换碟动效接管（归位、切歌、清场都在里面）
+        return;
+      }
       discWrap.style.transition = '';
       discWrap.style.transform = '';
-      if (ok && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-        if (dx < 0) next(); else prev();
-      }
     };
     discWrap.addEventListener('pointerup', endCarSwipe);
     discWrap.addEventListener('pointercancel', () => { carSwipe = null; discWrap.style.transition = ''; discWrap.style.transform = ''; });
@@ -3948,7 +4338,9 @@
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
       else if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
       else if (e.key === 'Escape') {
-        if (S.carOpen) closeCar();
+        if ($('#npv-soundmenu') && !$('#npv-soundmenu').hidden) closeSoundMenu();
+        else if ($('#npv-qmenu') && !$('#npv-qmenu').hidden) closeQMenu();
+        else if (S.carOpen) closeCar();
         else if ($('#modal').classList.contains('show')) closeModal();
         else if (S.npvOpen) closeNpv();
         else closeRail();
@@ -3983,7 +4375,8 @@
    * ============================================================ */
   function loadState() {
     const saved = ls.get('prefs', {}) || {};
-    S.prefs = Object.assign({ volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true }, saved);
+    S.prefs = Object.assign({ volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off' }, saved);
+    if (!EQ_PRESETS[S.prefs.sound]) S.prefs.sound = 'off';
     if (!S.prefs.sources || typeof S.prefs.sources !== 'object') S.prefs.sources = {};
     if (typeof S.prefs.volume !== 'number' || !isFinite(S.prefs.volume)) S.prefs.volume = 0.8;
     S.favorites = ls.get('favorites', []) || [];
@@ -4035,6 +4428,7 @@
       state: S, audio,
       search: (q) => { S.search.q = q; S.view = 'search'; renderShellNav(); runSearch(true); },
       play: (list, i) => playFrom(list, i), npv: openNpv, closeNpv, car: openCar, closeCar,
+      setQuality, qualityTier, setSound, soundId, eqState,
       prefetchCount: () => streamCache.size, prefetchNext,
       getLoadingAge: () => loadingAt ? Date.now() - loadingAt : 0,
       getWantPlay: () => wantPlay,
