@@ -57,6 +57,8 @@
     more: svg('<circle cx="5" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.55" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.55" fill="currentColor" stroke="none"/>'),
     queue: svg('<path d="M4 6.5h16M4 12h16M4 17.5h7.4"/><circle cx="15.1" cy="17.4" r="2" fill="currentColor" stroke="none"/><path d="M17.1 17.4v-5.5l2.9-.8"/>'),
     trending: svg('<path d="M3.5 16.8 9.2 11l3.6 3.6 7.4-7.4"/><path d="M15.2 7.2h5v5"/>'),
+    /* iconmonstr: car-4 */
+    car: svg('<path d="M7 13.5c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm9 1c0-.276-.224-.5-.5-.5h-7c-.276 0-.5.224-.5.5s.224.5.5.5h7c.276 0 .5-.224.5-.5zm4-1c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm-17.298-6.5h-2.202c-.276 0-.5.224-.5.5v.511c0 .793.926.989 1.616.989l1.086-2zm19.318 3.168c-.761-1.413-1.699-3.17-2.684-4.812-.786-1.312-1.37-1.938-2.751-2.187-1.395-.25-2.681-.347-4.585-.347s-3.19.097-4.585.347c-1.381.248-1.965.875-2.751 2.187-.981 1.637-1.913 3.382-2.684 4.812-.687 1.273-.98 2.412-.98 3.806 0 1.318.42 2.415 1 3.817v2.209c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-1h13v1c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-2.209c.58-1.403 1-2.499 1-3.817 0-1.394-.293-2.533-.98-3.806zm-15.641-3.784c.67-1.117.852-1.149 1.39-1.246 1.268-.227 2.455-.316 4.231-.316s2.963.088 4.231.316c.538.097.72.129 1.39 1.246.408.681.81 1.388 1.195 2.081-1.456.22-4.02.535-6.816.535-3.048 0-5.517-.336-6.805-.555.382-.686.779-1.386 1.184-2.061zm11.595 10.616h-11.948c-1.671 0-3.026-1.354-3.026-3.026 0-1.641.506-2.421 1.184-3.678 1.041.205 3.967.704 7.816.704 3.481 0 6.561-.455 7.834-.672.664 1.231 1.166 2.01 1.166 3.646 0 1.672-1.355 3.026-3.026 3.026zm5.526-10c.276 0 .5.224.5.5v.511c0 .793-.926.989-1.616.989l-1.086-2h2.202z"/>', 'fill="currentColor"'),
   };
   const MODE_ICONS = {
     list: svg('<path d="m17 2.8 3.3 3.3L17 9.4"/><path d="M3.7 11V9.6A3.6 3.6 0 0 1 7.3 6h13"/><path d="m7 21.2-3.3-3.3L7 14.6"/><path d="M20.3 13v1.4a3.6 3.6 0 0 1-3.6 3.6H4"/>'),
@@ -125,7 +127,7 @@
     queue: [], qIndex: -1, current: null, playing: false, loading: false, stream: null,
     lyric: { status: 'empty', lines: [], active: -1, raw: '' },
     time: 0, dur: 0, dragTime: null,
-    modalTrack: null, modalTracks: null, railOpen: false, npvOpen: false,
+    modalTrack: null, modalTracks: null, railOpen: false, npvOpen: false, carOpen: false,
     plImport: { state: 'idle', link: '', server: '', id: '', name: '', tracks: [], msg: '' },
     exportData: null, m3uPending: null,
     dkCache: null, dkUpdate: null,   // 桌面壳：缓存统计 / 更新检测结果
@@ -405,8 +407,58 @@
     $('#npv-mode').title = $('#p-mode').title;
 
     applyTitle(t);
-
+    renderCar();
     renderQueue();
+  }
+
+  /* ---- 车载模式：旋转 CD / 大号歌名歌词 / 大按键 ---- */
+  function syncCarLyric() {
+    const el = $('#car-lyric');
+    if (!el) return;
+    const lines = S.lyric.lines;
+    if (!S.current || S.lyric.status !== 'ok' || !lines.length || S.lyric.active < 0) {
+      el.hidden = true; el.innerHTML = ''; return;
+    }
+    const cur = lines[S.lyric.active], nxt = lines[S.lyric.active + 1];
+    el.hidden = false;
+    el.innerHTML = `<div class="car-lyr-now">${esc(cur.text)}</div>${cur.sub ? `<div class="car-lyr-sub">${esc(cur.sub)}</div>` : ''}${nxt ? `<div class="car-lyr-next">${esc(nxt.text)}</div>` : ''}`;
+  }
+  function renderCar() {
+    const t = S.current;
+    $('#car-bg').innerHTML = t && t.cover ? `<img src="${escAttr(t.cover)}" alt="" onerror="this.remove()">` : '';
+    $('#car-disc-art').innerHTML = t && t.cover
+      ? `<img src="${escAttr(t.cover)}" alt="" onerror="this.remove()">`
+      : (t ? I.note : I.car);
+    $('#car-disc').classList.toggle('spin', !!(t && S.playing && !S.loading));
+    $('#car-title').textContent = t ? t.title : '还没有播放歌曲';
+    $('#car-artist').textContent = t ? (t.artist + (t.album && !t.radio ? ' · ' + t.album : '')) : '先选一首歌，再进车载模式';
+    const cp = $('#car-play');
+    cp.innerHTML = S.loading ? '<span class="spinner"></span>' : (S.playing ? I.pause : I.play);
+    cp.classList.toggle('loading', !!S.loading);
+    cp.title = S.playing ? '暂停' : '播放';
+    const cf = $('#car-fav');
+    cf.innerHTML = t && isFav(t) ? I.heartFill : I.heart;
+    cf.classList.toggle('on', !!(t && isFav(t)));
+    $('#car-prev').disabled = !t;
+    $('#car-next').disabled = !t;
+    cf.disabled = !t;
+    $('#car-prog').hidden = !t;
+    syncCarLyric();
+  }
+  function openCar() {
+    if (S.carOpen) return;
+    closeRail();
+    renderCar();
+    setProgressUI(S.time || 0, S.dur || ((S.current && S.current.dur) || 0));
+    S.carOpen = true;
+    $('#car').classList.add('open');
+    $('#car').setAttribute('aria-hidden', 'false');
+  }
+  function closeCar() {
+    if (!S.carOpen) return;
+    S.carOpen = false;
+    $('#car').classList.remove('open');
+    $('#car').setAttribute('aria-hidden', 'true');
   }
 
   function renderQueue() {
@@ -441,6 +493,10 @@
     $('#npv-knob').style.left = pct + '%';
     $('#npv-cur').textContent = fmtTime(t);
     $('#npv-dur').textContent = live ? 'LIVE' : fmtTime(d);
+    $('#car-fill').style.width = pct + '%';
+    $('#car-knob').style.left = pct + '%';
+    $('#car-cur').textContent = fmtTime(t);
+    $('#car-dur').textContent = live ? 'LIVE' : fmtTime(d);
   }
   function resetProgressUI() {
     setProgressUI(0, S.current && S.current.dur ? S.current.dur : 0);
@@ -1433,25 +1489,26 @@
     const L = S.lyric;
     if (!S.current) {
       box.innerHTML = `<div class="lyrics-empty">${I.note}<b>还没有在播放的歌</b><span>搜一首歌或导入本地音乐，歌词会跟着滚</span></div>`;
-      return;
+      syncCarLyric(); return;
     }
     if (S.current.radio) {
       box.innerHTML = `<div class="lyrics-empty">${I.radio}<b>电台直播</b><span>直播流没有滚动歌词，用「播放队列」切换电台吧</span></div>`;
-      return;
+      syncCarLyric(); return;
     }
     if (L.status === 'loading') {
       box.innerHTML = `<div class="lyrics-empty"><span class="spinner"></span><span>正在找歌词…</span></div>`;
-      return;
+      syncCarLyric(); return;
     }
     if (L.status !== 'ok' || !L.lines.length) {
       box.innerHTML = `<div class="lyrics-empty">${I.note}<b>暂无歌词</b><span>《${esc(S.current.title)}》没有匹配到滚动歌词，安静听歌吧</span></div>`;
-      return;
+      syncCarLyric(); return;
     }
     box.innerHTML = L.lines.map((l, i) =>
       `<div class="lyr" data-lyr="${i}" data-t="${l.t}"><span class="lyr-main">${esc(l.text)}</span>${l.sub ? `<span class="lyr-sub">${esc(l.sub)}</span>` : ''}</div>`
     ).join('');
     const boxEl = $('#lyrics');
     boxEl.scrollTop = 0;
+    syncCarLyric();
   }
 
   function scrollLyricTo(el) {
@@ -1471,6 +1528,7 @@
     }
     if (idx === S.lyric.active) return;
     S.lyric.active = idx;
+    syncCarLyric();
     const box = $('#lyrics');
     const prev = box.querySelector('.lyr.active');
     if (prev) prev.classList.remove('active');
@@ -3641,6 +3699,8 @@
 
     /* ---- 搜索 ---- */
     $('#btn-settings').addEventListener('click', () => switchView('settings'));
+    $('#btn-car').addEventListener('click', openCar);
+    $('#npv-car').addEventListener('click', openCar);
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target && e.target.id === 'import-link') {
@@ -3736,6 +3796,38 @@
       if (dy > 70 && !(e.target.closest && e.target.closest('.lyrics'))) closeNpv();
     }, { passive: true });
 
+    /* ---- 车载模式：大按键 + CD 左右滑动切歌 ---- */
+    $('#car-exit').addEventListener('click', closeCar);
+    [['#car-play', togglePlay], ['#car-prev', prev], ['#car-next', next], ['#car-fav', favCur]]
+      .forEach(([sel, fn]) => $(sel).addEventListener('click', fn));
+    bindSlider($('#car-bar'), onSeek);
+    const discWrap = $('#car-disc-wrap');
+    let carSwipe = null;
+    discWrap.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
+      carSwipe = { x: e.clientX, y: e.clientY, id: e.pointerId, ok: true };
+      discWrap.style.transition = 'none';
+      try { discWrap.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    discWrap.addEventListener('pointermove', (e) => {
+      if (!carSwipe || e.pointerId !== carSwipe.id) return;
+      const dx = e.clientX - carSwipe.x, dy = e.clientY - carSwipe.y;
+      if (Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx)) carSwipe.ok = false;
+      if (carSwipe.ok) discWrap.style.transform = `translateX(${Math.max(-40, Math.min(40, dx * .35))}px)`;
+    });
+    const endCarSwipe = (e) => {
+      if (!carSwipe || e.pointerId !== carSwipe.id) return;
+      const dx = e.clientX - carSwipe.x, dy = e.clientY - carSwipe.y, ok = carSwipe.ok;
+      carSwipe = null;
+      discWrap.style.transition = '';
+      discWrap.style.transform = '';
+      if (ok && Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        if (dx < 0) next(); else prev();
+      }
+    };
+    discWrap.addEventListener('pointerup', endCarSwipe);
+    discWrap.addEventListener('pointercancel', () => { carSwipe = null; discWrap.style.transition = ''; discWrap.style.transform = ''; });
+
     /* ---- 右栏歌词：手动滚动时暂停自动跟随 3.5 秒 ---- */
     const lyrBox = $('#lyrics');
     lyrBox.addEventListener('wheel', () => { lyricUserScrollAt = Date.now(); }, { passive: true });
@@ -3801,7 +3893,7 @@
         const t = e.touches[0];
         if (t.clientX > 28) return;
         // 进度条 / 输入框 / 歌词区等横向拖动控件不抢手势
-        if (e.target && e.target.closest && e.target.closest('input,textarea,select,.p-progress,.npv-prog,.npv-btns,.lyrics')) return;
+        if (e.target && e.target.closest && e.target.closest('input,textarea,select,.p-progress,.npv-prog,.npv-btns,.lyrics,.car')) return;
         swipeBack = { x: t.clientX, y: t.clientY, ok: true };
       }, { passive: true });
       document.addEventListener('touchmove', (e) => {
@@ -3856,10 +3948,13 @@
       if (e.key === ' ') { e.preventDefault(); togglePlay(); }
       else if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
       else if (e.key === 'Escape') {
-        if ($('#modal').classList.contains('show')) closeModal();
+        if (S.carOpen) closeCar();
+        else if ($('#modal').classList.contains('show')) closeModal();
         else if (S.npvOpen) closeNpv();
         else closeRail();
       }
+      else if (S.carOpen && e.key === 'ArrowLeft') { e.preventDefault(); prev(); }
+      else if (S.carOpen && e.key === 'ArrowRight') { e.preventDefault(); next(); }
     });
 
     /* ---- 弹层：点遮罩关闭已由 data-close 委托处理 ---- */
@@ -3939,7 +4034,7 @@
     window.MusicApp = {
       state: S, audio,
       search: (q) => { S.search.q = q; S.view = 'search'; renderShellNav(); runSearch(true); },
-      play: (list, i) => playFrom(list, i), npv: openNpv, closeNpv,
+      play: (list, i) => playFrom(list, i), npv: openNpv, closeNpv, car: openCar, closeCar,
       prefetchCount: () => streamCache.size, prefetchNext,
       getLoadingAge: () => loadingAt ? Date.now() - loadingAt : 0,
       getWantPlay: () => wantPlay,

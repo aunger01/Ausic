@@ -47,7 +47,7 @@
   document.documentElement.dataset.theme = 'auto';
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261227-47">
+<link rel="stylesheet" href="style.css?v=20261228-51">
 </head>
 <body>
 <div class="stage">
@@ -56,7 +56,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261227-47" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261228-51" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -70,6 +70,9 @@
       </form>
 
       <div class="top-right">
+        <button type="button" class="icon-btn top-car" id="btn-car" title="车载模式" aria-label="进入车载模式">
+          <!-- iconmonstr: car-4 --><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 13.5c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm9 1c0-.276-.224-.5-.5-.5h-7c-.276 0-.5.224-.5.5s.224.5.5.5h7c.276 0 .5-.224.5-.5zm4-1c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm-17.298-6.5h-2.202c-.276 0-.5.224-.5.5v.511c0 .793.926.989 1.616.989l1.086-2zm19.318 3.168c-.761-1.413-1.699-3.17-2.684-4.812-.786-1.312-1.37-1.938-2.751-2.187-1.395-.25-2.681-.347-4.585-.347s-3.19.097-4.585.347c-1.381.248-1.965.875-2.751 2.187-.981 1.637-1.913 3.382-2.684 4.812-.687 1.273-.98 2.412-.98 3.806 0 1.318.42 2.415 1 3.817v2.209c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-1h13v1c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-2.209c.58-1.403 1-2.499 1-3.817 0-1.394-.293-2.533-.98-3.806zm-15.641-3.784c.67-1.117.852-1.149 1.39-1.246 1.268-.227 2.455-.316 4.231-.316s2.963.088 4.231.316c.538.097.72.129 1.39 1.246.408.681.81 1.388 1.195 2.081-1.456.22-4.02.535-6.816.535-3.048 0-5.517-.336-6.805-.555.382-.686.779-1.386 1.184-2.061zm11.595 10.616h-11.948c-1.671 0-3.026-1.354-3.026-3.026 0-1.641.506-2.421 1.184-3.678 1.041.205 3.967.704 7.816.704 3.481 0 6.561-.455 7.834-.672.664 1.231 1.166 2.01 1.166 3.646 0 1.672-1.355 3.026-3.026 3.026zm5.526-10c.276 0 .5.224.5.5v.511c0 .793-.926.989-1.616.989l-1.086-2h2.202z"/></svg>
+        </button>
         <button type="button" class="icon-btn top-settings" id="btn-settings" title="设置" aria-label="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -164,6 +167,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <div class="npv-top-txt"><span>正在播放</span><b id="npv-top-title">未在播放</b></div>
+        <button type="button" class="icon-btn npv-car" id="npv-car" title="车载模式" aria-label="进入车载模式">
+          <!-- iconmonstr: car-4 --><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 13.5c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm9 1c0-.276-.224-.5-.5-.5h-7c-.276 0-.5.224-.5.5s.224.5.5.5h7c.276 0 .5-.224.5-.5zm4-1c0-.828-.672-1.5-1.5-1.5s-1.5.672-1.5 1.5.672 1.5 1.5 1.5 1.5-.672 1.5-1.5zm-17.298-6.5h-2.202c-.276 0-.5.224-.5.5v.511c0 .793.926.989 1.616.989l1.086-2zm19.318 3.168c-.761-1.413-1.699-3.17-2.684-4.812-.786-1.312-1.37-1.938-2.751-2.187-1.395-.25-2.681-.347-4.585-.347s-3.19.097-4.585.347c-1.381.248-1.965.875-2.751 2.187-.981 1.637-1.913 3.382-2.684 4.812-.687 1.273-.98 2.412-.98 3.806 0 1.318.42 2.415 1 3.817v2.209c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-1h13v1c0 .552.448 1 1 1h1.5c.552 0 1-.448 1-1v-2.209c.58-1.403 1-2.499 1-3.817 0-1.394-.293-2.533-.98-3.806zm-15.641-3.784c.67-1.117.852-1.149 1.39-1.246 1.268-.227 2.455-.316 4.231-.316s2.963.088 4.231.316c.538.097.72.129 1.39 1.246.408.681.81 1.388 1.195 2.081-1.456.22-4.02.535-6.816.535-3.048 0-5.517-.336-6.805-.555.382-.686.779-1.386 1.184-2.061zm11.595 10.616h-11.948c-1.671 0-3.026-1.354-3.026-3.026 0-1.641.506-2.421 1.184-3.678 1.041.205 3.967.704 7.816.704 3.481 0 6.561-.455 7.834-.672.664 1.231 1.166 2.01 1.166 3.646 0 1.672-1.355 3.026-3.026 3.026zm5.526-10c.276 0 .5.224.5.5v.511c0 .793-.926.989-1.616.989l-1.086-2h2.202z"/></svg>
+        </button>
         <button type="button" class="icon-btn" id="npv-more" title="更多操作" aria-label="更多操作">
           <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
         </button>
@@ -210,6 +216,46 @@
         </div>
       </footer>
     </section>
+
+    <!-- ============ 车载模式 ============ -->
+    <section class="car" id="car" aria-hidden="true" aria-label="车载模式">
+      <div class="car-bg" id="car-bg"></div>
+      <div class="car-top">
+        <button type="button" class="car-exit" id="car-exit" title="退出车载模式" aria-label="退出车载模式">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg><span>退出车载</span>
+        </button>
+      </div>
+      <div class="car-body">
+        <div class="car-disc-wrap" id="car-disc-wrap" title="左右滑动唱片切换上一首 / 下一首">
+          <div class="car-disc" id="car-disc">
+            <div class="car-disc-art" id="car-disc-art"></div>
+            <div class="car-disc-hole"></div>
+          </div>
+        </div>
+        <div class="car-meta">
+          <div class="car-title" id="car-title">还没有播放歌曲</div>
+          <div class="car-artist" id="car-artist">先选一首歌，再进车载模式</div>
+          <div class="car-lyric" id="car-lyric" hidden></div>
+        </div>
+        <div class="car-controls">
+          <button type="button" class="car-btn" id="car-prev" title="上一首" aria-label="上一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5.2" width="2.3" height="13.6" rx="1"/><path d="M19.2 6.1v11.8a.8.8 0 0 1-1.2.7L9.4 12.7a.8.8 0 0 1 0-1.4L18 5.4a.8.8 0 0 1 1.2.7Z"/></svg>
+          </button>
+          <button type="button" class="car-play" id="car-play" title="播放 / 暂停" aria-label="播放或暂停"></button>
+          <button type="button" class="car-btn" id="car-next" title="下一首" aria-label="下一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="15.7" y="5.2" width="2.3" height="13.6" rx="1"/><path d="M4.8 6.1v11.8a.8.8 0 0 0 1.2.7l8.6-5.9a.8.8 0 0 0 0-1.4L6 5.4a.8.8 0 0 0-1.2.7Z"/></svg>
+          </button>
+        </div>
+        <div class="car-extra">
+          <button type="button" class="car-btn car-fav" id="car-fav" title="收藏" aria-label="收藏"></button>
+        </div>
+      </div>
+      <div class="car-prog" id="car-prog" hidden>
+        <span class="tnum" id="car-cur">0:00</span>
+        <div class="p-bar" id="car-bar"><div class="p-bar-fill" id="car-fill"></div><div class="p-bar-knob" id="car-knob"></div></div>
+        <span class="tnum" id="car-dur">0:00</span>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -235,13 +281,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261227-47"></script>
-<script src="js/providers.js?v=20261227-47"></script>
-<script src="js/lx.js?v=20261227-47"></script>
-<script src="js/radio.js?v=20261227-47"></script>
+<script src="js/store.js?v=20261228-51"></script>
+<script src="js/providers.js?v=20261228-51"></script>
+<script src="js/lx.js?v=20261228-51"></script>
+<script src="js/radio.js?v=20261228-51"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261227-47"></script>
-<script src="js/app.js?v=20261227-47"></script>
+<script src="js/desktop.js?v=20261228-51"></script>
+<script src="js/app.js?v=20261228-51"></script>
 <script>
   (function () {
     if (!('serviceWorker' in navigator)) return;
