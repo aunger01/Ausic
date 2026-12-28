@@ -1431,8 +1431,16 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
   .npv-car svg{width:19px;height:19px}
 }
 .car{
+  /* 安全区变量默认 0：网页端 / 桌面端保持原布局；
+     只有移动客户端（html[data-shell="mobile"]）才按系统安全区让位 */
+  --car-st:0px;--car-sb:0px;--car-sl:0px;--car-sr:0px;
   position:absolute;inset:0;z-index:70;display:none;flex-direction:column;overflow:hidden;
   background:#0a0910;color:#fff;
+}
+/* 移动壳（iOS / Android）里车载层铺满整个 WebView（含状态栏 / 底部横条），退出按钮与进度条按系统安全区让位 */
+html[data-shell="mobile"] .car{
+  --car-st:env(safe-area-inset-top,0px);--car-sb:env(safe-area-inset-bottom,0px);
+  --car-sl:env(safe-area-inset-left,0px);--car-sr:env(safe-area-inset-right,0px);
 }
 .car.open{display:flex;animation:npvIn .22s cubic-bezier(.2,.8,.3,1)}
 .car-bg{
@@ -1446,18 +1454,18 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
              linear-gradient(180deg,rgba(10,9,16,.35),transparent 28%,rgba(10,9,16,.62));
 }
 .car-top,.car-body,.car-prog{position:relative;z-index:1}
-.car-top{flex:none;display:flex;justify-content:flex-end;padding:20px 22px 0}
+.car-top{flex:none;display:flex;justify-content:flex-end;padding:calc(20px + var(--car-st)) calc(22px + var(--car-sr)) 0 calc(22px + var(--car-sl))}
 .car-exit{
   display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;
-  border:1.5px solid rgba(255,255,255,.55);border-radius:99px;
-  color:#fff;font-size:15px;font-weight:560;letter-spacing:.02em;
-  background:rgba(255,255,255,.03);transition:background .18s,border-color .18s;
+  border:1.5px solid rgba(255,255,255,.18);border-radius:99px;
+  color:rgba(255,255,255,.48);font-size:15px;font-weight:560;letter-spacing:.02em;
+  background:rgba(255,255,255,.03);transition:background .18s,border-color .18s,color .18s;
 }
-.car-exit:hover{background:rgba(255,255,255,.1);border-color:#fff}
+.car-exit:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.4);color:#fff}
 .car-exit svg{width:18px;height:18px}
 .car-body{
   flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  gap:20px;padding:8px 24px 12px;
+  gap:20px;padding:8px calc(24px + var(--car-sr)) 12px calc(24px + var(--car-sl));
 }
 /* CD 唱片：播放时匀速旋转，左右滑动唱片切歌 */
 .car-disc-wrap{
@@ -1571,16 +1579,16 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .car-extra .car-btn svg{width:28px;height:28px}
 .car-extra .car-btn.on{color:#ff7a6b;border-color:rgba(255,122,107,.45)}
 .car-prog{
-  flex:none;display:flex;align-items:center;gap:12px;width:min(520px,calc(100% - 44px));
-  margin:0 auto 18px;
+  flex:none;display:flex;align-items:center;gap:12px;width:min(520px,calc(100% - 44px - var(--car-sl) - var(--car-sr)));
+  margin:0 auto calc(18px + var(--car-sb));
 }
 .car-prog .tnum{font-size:12px;color:rgba(255,255,255,.45);min-width:34px;text-align:center;font-family:var(--mono)}
 .car-prog .p-bar{height:5px}
 .car-prog .p-bar-fill{background:linear-gradient(90deg,rgb(var(--a)),#8c5cff)}
 .car-prog .p-bar-knob{background:#fff}
 @media (max-height:700px){
-  .car-top{padding-top:12px}
-  .car-body{gap:12px;padding:4px 20px 6px}
+  .car-top{padding-top:calc(12px + var(--car-st))}
+  .car-body{gap:12px;padding:4px calc(20px + var(--car-sr)) 6px calc(20px + var(--car-sl))}
   .car-disc-wrap{width:min(48vh,250px)}
   .car-title{font-size:25px}
   .car-artist{font-size:15px;margin-top:5px}
@@ -1592,7 +1600,7 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
   .car-play{width:84px;height:84px}
   .car-play svg{width:34px;height:34px}
   .car-extra .car-btn{width:58px;height:58px}
-  .car-prog{margin-bottom:10px}
+  .car-prog{margin-bottom:calc(10px + var(--car-sb))}
 }
 
 /* 设置 → 音质：三档单选行（标准 128k / 高品质 320k / 无损 FLAC） */
