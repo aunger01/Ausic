@@ -1267,6 +1267,9 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
 .dk-switch input:checked + .dk-switch-track::after{transform:translateX(16px)}
 .dk-switch input:focus-visible + .dk-switch-track{box-shadow:0 0 0 3px var(--accent-ring)}
 .dk-switch-label{min-width:3em}
+.native-lossless-row{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.native-lossless-row .dk-switch{margin-left:0}
+.native-lossless-desc{margin:0;font-size:12px;line-height:1.5;color:var(--ink-2)}
 /* 关闭窗口确认弹窗：记住选择的勾选项 */
 .shell-remember{display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:10px;font-size:12.5px;line-height:1.5;color:var(--ink-2);cursor:pointer;user-select:none;-webkit-user-select:none}
 .shell-remember:hover{background:rgba(var(--ink-rgb),.04)}

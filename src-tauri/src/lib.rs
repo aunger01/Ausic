@@ -765,6 +765,100 @@ fn cache_get(state: State<'_, CacheState>, key: String) -> Result<tauri::ipc::Re
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResolvedStream {
+    url: String,
+    ext: String,
+    size: u64,
+    quality: String,
+    source: String,
+}
+
+/// jfjt 的体积字段实测有 "75.62MB" / "79,288,122 B" / 数字三种形态。
+fn jfjt_size_bytes(v: &serde_json::Value) -> u64 {
+    if let Some(n) = v.as_u64() {
+        return n;
+    }
+    let raw = v.as_str().unwrap_or("").trim().to_ascii_uppercase().replace(',', "");
+    let split = raw.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(raw.len());
+    let (num, unit) = raw.split_at(split);
+    let n: f64 = num.parse().unwrap_or(0.0);
+    let mul = match unit.trim() {
+        "GB" | "G" => 1024.0 * 1024.0 * 1024.0,
+        "MB" | "M" => 1024.0 * 1024.0,
+        "KB" | "K" => 1024.0,
+        _ => 1.0,
+    };
+    (n * mul) as u64
+}
+
+/// 解析 jfjt 的歌曲详情响应；业务码不是 200 或没有直链都按失败处理。
+fn parse_jfjt_response(body: &str) -> Result<ResolvedStream, String> {
+    let root: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("jfjt 响应解析失败：{}", e))?;
+    if root.get("status").and_then(|v| v.as_i64()) != Some(200) {
+        let msg = root.get("message").and_then(|v| v.as_str()).unwrap_or("未授权或歌曲不可用");
+        return Err(format!("jfjt 取链失败：{}", msg));
+    }
+    let data = root.get("data").and_then(|v| v.as_object()).ok_or_else(|| "jfjt 未返回歌曲数据".to_string())?;
+    let mut url = data.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    // 接口仍可能回 http CDN 链；客户端与网页播放统一升级到 https。
+    if let Some(rest) = url.strip_prefix("http://") {
+        url = format!("https://{}", rest);
+    }
+    if !url.starts_with("https://") {
+        return Err("jfjt 未返回可用直链".into());
+    }
+    let ext = data
+        .get("type")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "flac".into());
+    let quality = data
+        .get("quality_name")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "FLAC 无损".into());
+    Ok(ResolvedStream {
+        url,
+        ext,
+        size: jfjt_size_bytes(data.get("size").unwrap_or(&serde_json::Value::Null)),
+        quality,
+        source: "netease".into(),
+    })
+}
+
+/// 桌面端原生无损取链：浏览器不能伪造 jfjt 要求的 Referer，由 Rust 侧携带官网 Referer 请求。
+/// 当前仅接网易云；拿到直链后仍交给现有 cache_put / 播放链路，不另起一套下载器。
+#[tauri::command]
+async fn resolve_lossless(state: State<'_, CacheState>, source: String, id: String) -> Result<ResolvedStream, String> {
+    if source != "netease" {
+        return Err("原生无损取链暂只支持网易云".into());
+    }
+    let id = id.trim();
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("歌曲 ID 无效".into());
+    }
+    let resp = state
+        .http
+        .post("https://dm.jfjt.cc/Song_V1")
+        .timeout(Duration::from_secs(15))
+        .header("Referer", "https://dm.jfjt.cc/")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36")
+        .body(format!("url={}&level=jymaster&type=json", id))
+        .send()
+        .await
+        .map_err(|e| format!("jfjt 请求失败：{}", e))?;
+    if !resp.status().is_success() {
+        return Err(format!("jfjt 返回 HTTP {}", resp.status().as_u16()));
+    }
+    let body = resp.text().await.map_err(|e| format!("jfjt 读取响应失败：{}", e))?;
+    parse_jfjt_response(&body)
+}
+
 /// 后台下载一首歌到缓存目录并写入索引；同一首已缓存则直接返回
 #[tauri::command]
 async fn cache_put(
@@ -1783,6 +1877,7 @@ pub fn run() {
             pick_dir,
             read_file_bytes,
             open_url,
+            resolve_lossless,
             cache_stats,
             cache_get,
             cache_put,

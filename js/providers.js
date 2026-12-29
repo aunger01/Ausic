@@ -117,6 +117,29 @@
     return d;
   }
 
+  // 桌面端原生无损兜底：jfjt 要求官网 Referer，浏览器无法伪造，只有 Tauri 桌面壳能调用。
+  // 开关与音质偏好同存于 aunger-music:v1:prefs.nativeLossless，默认开启；网页 / 手机壳自动跳过。
+  async function nativeLossless(track) {
+    const dk = global.AusicDesktop;
+    if (!dk || !dk.isDesktop || typeof dk.resolveLossless !== 'function') return null;
+    const prefs = global.MusicStore ? global.MusicStore.ls.get('prefs', {}) : {};
+    if (prefs && prefs.nativeLossless === false) return null;
+    try {
+      const r = await dk.resolveLossless('netease', track.id);
+      if (r && r.url) {
+        return {
+          url: r.url,
+          quality: r.quality || '无损 FLAC',
+          size: Number(r.size) || 0,
+          verified: true,
+          via: 'native-jfjt',
+          tier: 'lossless',
+        };
+      }
+    } catch (e) { /* 原生取链失败继续走原有降级链 */ }
+    return null;
+  }
+
   // Meting 搜索返回 [{ name/artist 或 title/author, url(=…&id=歌曲ID), pic, lrc }]，统一成 Ausic 曲目结构
   function metingSearchTracks(arr, limit) {
     if (!Array.isArray(arr)) throw new Error('Meting 搜索返回格式不认识');
@@ -197,8 +220,13 @@
       const tier = normTier(opts && opts.quality);
       let netErr = null;
       let noLink = false;
-      const chain = tier === 'lossless' ? ['lossless', 'high'] : (tier === 'std' ? ['std', 'high'] : ['high']);
+      const chain = tier === 'lossless' ? ['lossless', 'native', 'high'] : (tier === 'std' ? ['std', 'high'] : ['high']);
       for (const t of chain) {
+        if (t === 'native') {
+          const native = await nativeLossless(track);
+          if (native) return native;
+          continue;
+        }
         try {
           const res = await fetchWithTimeout(`${QIJIEYA}?type=url&id=${id}&server=netease&br=${TIER_BR[t]}`, { redirect: 'follow' });
           const ct = (res.headers.get('content-type') || '').toLowerCase();

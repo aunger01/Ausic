@@ -99,6 +99,8 @@
     };
     api.cacheSetDir = (path) => invoke('cache_set_dir', { path: path || '' }).catch((e) => ({ error: String((e && e.message) || e) }));
     api.cacheExport = (keys, dir) => invoke('cache_export', { keys, dir }).catch((e) => ({ error: String((e && e.message) || e) }));
+    /* 原生无损取链：仅桌面端；Rust 侧携带 jfjt 要求的 Referer，返回 { url, ext, size, quality, source } */
+    api.resolveLossless = (source, id) => invoke('resolve_lossless', { source: String(source || ''), id: String(id || '') });
     /* 桌面壳：关闭窗口拦截 / 托盘 / 任务栏缩略图按钮（后端发来 shell://close-requested 与 shell://action 事件） */
     api.shellState = () => invoke('shell_state').catch(() => null);
     api.shellSetCloseAction = (action) => invoke('shell_set_close_action', { action: String(action || 'ask') }).catch((e) => ({ error: String((e && e.message) || e) }));

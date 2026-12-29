@@ -232,7 +232,7 @@
   function sndStreamOk(stream) {
     if (!stream) return false;
     if (/^blob:/.test(stream.url || '')) return true;
-    return stream.via === 'qijieya' || stream.via === 'gdstudio';
+    return stream.via === 'qijieya' || stream.via === 'gdstudio' || stream.via === 'native-jfjt';
   }
   function sndEligible(track, stream) { return !!(track && !track.radio && soundOn() && sndStreamOk(stream)); }
   // 只有网易云内置音源与本地文件才显示入口；QQ / 自定义音源 / 电台 / 直链不显示
@@ -339,7 +339,7 @@
   const S = {
     view: isWide() ? 'search' : 'mine',
     theme: 'auto', themeChoice: 'auto', osTheme: '', accent: 'orange',
-    prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off' },
+    prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true },
     favorites: [], playlists: [], meting: [], links: [], local: [],
     lx: [], lxSaved: [], lxStatus: {}, lxTest: {}, lxCooldown: {}, lxCand: [],
     search: { q: '', state: 'idle', results: [], page: 0, more: true, err: '' },
@@ -1030,17 +1030,24 @@
     const cur = qualityTier();
     const opts = `<div class="quality-opts">${QUALITY_OPTS.map(([id, name, sub]) =>
       `<button type="button" class="quality-opt ${cur === id ? 'on' : ''}" data-act="set-quality" data-quality-opt="${id}"><span class="q-main"><b>${name}</b><span>${sub}</span></span><span class="q-radio" aria-hidden="true"></span></button>`).join('')}</div>`;
+    const nativeOpt = DK && DK.isDesktop ? `<div class="native-lossless-row">
+      <label class="dk-switch" title="仅在桌面端无损档生效；常规取链失败时自动尝试原生接口">
+        <input type="checkbox" id="pref-native-lossless" ${S.prefs.nativeLossless !== false ? 'checked' : ''}>
+        <span class="dk-switch-track"></span><span class="dk-switch-label">原生无损兜底</span>
+      </label>
+      <p class="native-lossless-desc">仅无损档 · 常规取链失败时自动尝试，可关闭</p>
+    </div>` : '';
     if (isWide()) return `<section class="view set-view">
       <div class="vhead"><div><h2>音质</h2></div></div>
       <div class="sources"><div class="card">
         <div class="card-h"><h3>在线音质</h3><span class="tag">${QUALITY_SHORT[cur]}</span>${infoBtn('quality')}</div>
-        ${opts}
+        ${opts}${nativeOpt}
       </div></div>
     </section>`;
     return `<section class="view set-view">
       <div class="mine-mods"><div class="mod">
         <div class="mod-h"><b>音质</b>${infoBtn('quality')}</div>
-        <div class="mod-quality solo">${opts}</div>
+        <div class="mod-quality solo">${opts}${nativeOpt}</div>
       </div></div>
     </section>`;
   }
@@ -4251,6 +4258,12 @@
         ls.set('prefs', S.prefs);
         toast(S.prefs.autoRescue ? '已开启：拿不到直链会自动换平台同款' : '已关闭：拿不到直链只提示失败，不自动换平台');
       }
+      if (tid === 'pref-native-lossless' && DK && DK.isDesktop) {
+        S.prefs.nativeLossless = !!e.target.checked;
+        ls.set('prefs', S.prefs);
+        streamCache.clear(); prefetching.clear();   // 下一首按新开关重新取链
+        toast(S.prefs.nativeLossless ? '已开启：无损取链失败时自动尝试原生接口' : '已关闭：仅使用网页取链');
+      }
       /* 离线缓存总开关（默认关闭） */
       if (tid === 'dk-cache-enabled' && DK) {
         const on = !!e.target.checked;
@@ -4392,7 +4405,7 @@
    * ============================================================ */
   function loadState() {
     const saved = ls.get('prefs', {}) || {};
-    S.prefs = Object.assign({ volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off' }, saved);
+    S.prefs = Object.assign({ volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true }, saved);
     if (!EQ_PRESETS[S.prefs.sound]) S.prefs.sound = 'off';
     if (!S.prefs.sources || typeof S.prefs.sources !== 'object') S.prefs.sources = {};
     if (typeof S.prefs.volume !== 'number' || !isFinite(S.prefs.volume)) S.prefs.volume = 0.8;
