@@ -694,12 +694,14 @@
     renderCar();
     setProgressUI(S.time || 0, S.dur || ((S.current && S.current.dur) || 0));
     S.carOpen = true;
+    document.documentElement.classList.add('car-mode');   // 车载模式铺满整个视口，去掉仿桌面窗口圆角与留白
     $('#car').classList.add('open');
     $('#car').setAttribute('aria-hidden', 'false');
   }
   function closeCar() {
     if (!S.carOpen) return;
     S.carOpen = false;
+    document.documentElement.classList.remove('car-mode');
     $('#car').classList.remove('open');
     $('#car').setAttribute('aria-hidden', 'true');
   }
@@ -4149,24 +4151,30 @@
       .forEach(([sel, fn]) => $(sel).addEventListener('click', fn));
     bindSlider($('#car-bar'), onSeek);
     const discWrap = $('#car-disc-wrap');
+    const disc = $('#car-disc');
+    const carArm = $('#car-arm');
     let carSwipe = null;
     let carSwapEnd = null;   // 当前换碟过场的收尾函数（过场未完就再次按下时立即结算）
     discWrap.addEventListener('pointerdown', (e) => {
       if (e.button != null && e.button !== 0) return;
       if (carSwapEnd) carSwapEnd();   // 上一轮换碟还没落地：直接结算（避免过场定时清理在拖拽途中介入→pointercancel）
       carSwipe = { x: e.clientX, y: e.clientY, id: e.pointerId, ok: true };
-      discWrap.style.transition = 'none';
+      disc.style.transition = 'none';
       try { discWrap.setPointerCapture(e.pointerId); } catch (err) {}
     });
     discWrap.addEventListener('pointermove', (e) => {
       if (!carSwipe || e.pointerId !== carSwipe.id) return;
       const dx = e.clientX - carSwipe.x, dy = e.clientY - carSwipe.y;
       if (Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx)) carSwipe.ok = false;
-      if (carSwipe.ok) discWrap.style.transform = `translateX(${Math.max(-72, Math.min(72, dx * .5))}px)`;
+      if (carSwipe.ok) {
+        // 只挪唱片本体：唱臂支点始终固定在唱片上方，不跟着碟跑；横向拖动一开始就收起针头
+        disc.style.transform = `translateX(${Math.max(-72, Math.min(72, dx * .5))}px)`;
+        if (Math.abs(dx) > 8 && Math.abs(dx) >= Math.abs(dy) * 1.2) carArm.classList.add('cd-swap');
+      }
     });
-    /* 滑动换歌「换碟」：旧碟整张滑出去、新碟从另一侧滑进来（只有手指滑动触发；按钮 / 自动连播仍是原地换封面） */
+    /* 滑动换歌「换碟」：旧碟整张滑出去、新碟从另一侧滑进来（只有手指滑动触发；按钮 / 自动连播仍是原地换封面）
+       唱臂支点不动，过场期间按暂停态收起针头，新碟落位后由 renderCar 的 .on 状态自然落回播放态 */
     const carSwapSlide = (dir) => {
-      const disc = $('#car-disc');
       const go = () => {
         if (dir > 0) { next(); return; }
         // 右滑「上一首」= 换回上一张碟：不走 prev() 的「已播 >3 秒就重播当前」分支（换碟动效里碟都换走了，却还是同一首会很怪）
@@ -4176,31 +4184,34 @@
       const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       if (!disc || reduce || document.hidden || discWrap.classList.contains('cd-swapping')) {
         // 不播过场（或上一轮换碟还没落地）：直接切歌，顺手把拖拽位移归位
-        discWrap.style.transition = ''; discWrap.style.transform = ''; go(); return;
+        disc.style.transition = ''; disc.style.transform = '';
+        carArm.classList.remove('cd-swap');
+        go(); return;
       }
       const D = 440;
       const left = dir > 0;   // 下一首：旧碟往左飞走、新碟自右而入；上一首镜像
       // 1) 旧碟克隆一张压在原位（封面 / 标芯、同心纹原样），整张滑出去
       const ghost = disc.cloneNode(true);
       ghost.removeAttribute('id');
+      ghost.style.transition = ''; ghost.style.transform = '';
       ghost.classList.add('cd-ghost', left ? 'cd-out-l' : 'cd-out-r');
       ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
       discWrap.appendChild(ghost);
       discWrap.classList.add('cd-swapping');
+      carArm.classList.add('cd-swap');   // 收起针头（同暂停态），支点留在唱片上方不动
       // 2) 切歌：renderCar 同步把新歌的封面 / 标芯换进真碟
       go();
-      // 3) 新碟先停转、从另一侧滑入正中；落定后撤掉类，交还自转（播放中会接着转起来）
+      // 3) 新碟先停转、从另一侧滑入正中；清掉拖拽 inline transform 交还 cd-in-* 动画
+      disc.style.transition = ''; disc.style.transform = '';
       disc.classList.add('cd-hold', left ? 'cd-in-r' : 'cd-in-l');
-      // 拖着的那点位移顺手归位（与换碟同一缓动）
-      discWrap.style.transition = 'transform ' + D + 'ms cubic-bezier(.4,0,.2,1)';
-      discWrap.style.transform = '';
       const done = () => {
         if (carSwapEnd !== done) return;
         carSwapEnd = null;
         if (ghost.parentNode) ghost.remove();
         disc.classList.remove('cd-hold', 'cd-in-r', 'cd-in-l');
         discWrap.classList.remove('cd-swapping');
-        discWrap.style.transition = ''; discWrap.style.transform = '';   // 过场结束顺手把拖拽位移归位（正常已归零，此处兜底）
+        carArm.classList.remove('cd-swap');   // 新碟落位：恢复播放态落针（暂停态则保持收起）
+        disc.style.transition = ''; disc.style.transform = '';
       };
       carSwapEnd = done;
       setTimeout(done, D + 40);
@@ -4213,11 +4224,16 @@
         carSwapSlide(dx < 0 ? 1 : -1);   // 换碟动效接管（归位、切歌、清场都在里面）
         return;
       }
-      discWrap.style.transition = '';
-      discWrap.style.transform = '';
+      disc.style.transition = 'transform .18s ease';
+      disc.style.transform = '';
+      carArm.classList.remove('cd-swap');
     };
     discWrap.addEventListener('pointerup', endCarSwipe);
-    discWrap.addEventListener('pointercancel', () => { carSwipe = null; discWrap.style.transition = ''; discWrap.style.transform = ''; });
+    discWrap.addEventListener('pointercancel', () => {
+      carSwipe = null;
+      disc.style.transition = ''; disc.style.transform = '';
+      carArm.classList.remove('cd-swap');
+    });
 
     /* ---- 右栏歌词：手动滚动时暂停自动跟随 3.5 秒 ---- */
     const lyrBox = $('#lyrics');

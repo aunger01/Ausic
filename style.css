@@ -30,7 +30,7 @@
   --font:"PingFang SC","HarmonyOS Sans SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --shadow:0 30px 60px -28px rgba(0,0,0,.35), 0 2px 10px rgba(0,0,0,.05);
-  --bg:radial-gradient(900px 620px at 8% -12%, rgba(var(--a),.16) 0%, transparent 62%),radial-gradient(820px 620px at 102% -4%, rgba(var(--a2),.12) 0%, transparent 60%),radial-gradient(760px 520px at 52% 112%, rgba(var(--a2),.10) 0%, transparent 62%),#eef0f6;
+  --bg:#faf8fc;
   --cover-grad:linear-gradient(145deg,rgba(var(--a),.24),rgba(var(--a2),.18));
   --toast-bg:rgba(var(--ink-rgb),.92);
   --toast-ink:#fff;
@@ -63,13 +63,12 @@ h2,h3,p{margin:0}
 ::-webkit-scrollbar-track{background:transparent}
 
 /* ---------- 舞台与窗口 ---------- */
-.stage{height:100%;display:flex;align-items:center;justify-content:center;padding:22px}
+.stage{height:100%;display:flex;align-items:center;justify-content:center;padding:0}
 .win{
-  position:relative;width:min(1220px,100%);height:min(820px,100%);
+  position:relative;width:100%;height:100%;
   display:flex;flex-direction:column;overflow:hidden;
-  background:var(--win);border:1px solid var(--win-border);
-  border-radius:var(--radius);box-shadow:var(--shadow);
-  -webkit-backdrop-filter:blur(26px) saturate(1.35);backdrop-filter:blur(26px) saturate(1.35);
+  background:var(--win);border:0;border-radius:0;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
 }
 /* 桌面客户端（Tauri 壳）：真窗口已是独立窗口，去掉仿桌面边框，内容贴边铺满 */
 html[data-shell="desktop"] .stage{padding:0}
@@ -294,7 +293,7 @@ html[data-shell="mobile"] .detail-head.compact{
   background:var(--cover-grad);color:rgba(var(--ink-rgb),.28);
 }
 .row-cover svg{width:17px;height:17px}
-.row-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:10px;display:block}
+.row-cover img{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:cover;border-radius:10px;display:block}
 .row-main{min-width:0}
 .row-title{
   font-size:13.8px;font-weight:560;color:var(--ink);display:flex;align-items:center;gap:6px;
@@ -478,7 +477,7 @@ code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:5px;
   background:var(--cover-grad);color:rgba(var(--ink-rgb),.26);
   box-shadow:0 10px 20px -12px rgba(0,0,0,.4);
 }
-.np-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.np-cover img{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .np-cover svg{width:22px;height:22px}
 .np-info{min-width:0;display:flex;flex-direction:column;gap:2px}
 .np-title{font-size:14.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -544,7 +543,7 @@ code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:5px;
   position:relative;width:46px;height:46px;border-radius:12px;overflow:hidden;flex:none;display:grid;place-items:center;
   background:var(--cover-grad);color:rgba(var(--ink-rgb),.26);
 }
-.p-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.p-cover img{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .p-cover svg{width:18px;height:18px}
 .p-meta{min-width:0;display:flex;flex-direction:column;gap:1px}
 .p-title{font-size:13.5px;font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -594,9 +593,9 @@ code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:5px;
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* ---------- 弹层 ---------- */
-.modal{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;padding:20px}
+.modal{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:90;display:none;align-items:center;justify-content:center;padding:20px}
 .modal.show{display:flex}
-.modal-mask{position:absolute;inset:0;background:var(--mask);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.modal-mask{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;background:var(--mask);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .modal-box{
   position:relative;width:min(400px,100%);max-height:80vh;display:flex;flex-direction:column;
   background:var(--panel);border-radius:18px;box-shadow:0 30px 70px -24px rgba(0,0,0,.5);
@@ -724,7 +723,7 @@ code{font-family:var(--mono);font-size:11.5px;padding:1px 5px;border-radius:5px;
   display:grid;place-items:center;color:var(--accent-ink);background:rgba(var(--a),.10);
 }
 .fc-cov svg{width:17px;height:17px}
-.fc-cov img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.fc-cov img{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:cover}
 .fav-card-empty{margin-top:10px;font-size:12px;color:var(--ink-3)}
 /* 「我的」顶部双卡：收藏 / 我的电台 */
 .card-grid{grid-column:1 / -1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -914,7 +913,7 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
   --line:rgba(236,232,244,.09);
   --line-2:rgba(236,232,244,.16);
   --shadow:0 30px 60px -28px rgba(0,0,0,.75), 0 2px 10px rgba(0,0,0,.3);
-  --bg:radial-gradient(900px 620px at 8% -12%, rgba(var(--a),.18) 0%, transparent 62%),radial-gradient(820px 620px at 102% -4%, rgba(var(--a2),.16) 0%, transparent 60%),radial-gradient(760px 520px at 52% 112%, rgba(var(--a),.10) 0%, transparent 62%),#121017;
+  --bg:#17151f;
   --cover-grad:linear-gradient(145deg,rgba(var(--a),.22),rgba(var(--a2),.18));
   --toast-bg:rgba(240,236,248,.95);
   --toast-ink:#1c1822;
@@ -947,7 +946,7 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
     --line:rgba(236,232,244,.09);
     --line-2:rgba(236,232,244,.16);
     --shadow:0 30px 60px -28px rgba(0,0,0,.75), 0 2px 10px rgba(0,0,0,.3);
-    --bg:radial-gradient(900px 620px at 8% -12%, rgba(var(--a),.18) 0%, transparent 62%),radial-gradient(820px 620px at 102% -4%, rgba(var(--a2),.16) 0%, transparent 60%),radial-gradient(760px 520px at 52% 112%, rgba(var(--a),.10) 0%, transparent 62%),#121017;
+    --bg:#17151f;
     --cover-grad:linear-gradient(145deg,rgba(var(--a),.22),rgba(var(--a2),.18));
     --toast-bg:rgba(240,236,248,.95);
     --toast-ink:#1c1822;
@@ -967,19 +966,19 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
 .p-track{cursor:pointer;border-radius:12px;transition:opacity .15s}
 .p-track:hover .p-cover{filter:brightness(1.06)}
 .npv{
-  position:absolute;inset:0;z-index:55;display:none;flex-direction:column;overflow:hidden;
+  position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:55;display:none;flex-direction:column;overflow:hidden;
   background:var(--win);-webkit-backdrop-filter:blur(30px) saturate(1.3);backdrop-filter:blur(30px) saturate(1.3);
 }
 .npv.open{display:flex;animation:npvIn .24s cubic-bezier(.2,.8,.3,1)}
 @keyframes npvIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.npv.open{animation:none}}
 .npv-bg{
-  position:absolute;inset:-60px;z-index:0;pointer-events:none;opacity:.2;
+  position:absolute;top:-60px;right:-60px;bottom:-60px;left:-60px;inset:-60px;z-index:0;pointer-events:none;opacity:.2;
   filter:blur(56px) saturate(1.4);transform:scale(1.12);
 }
 .npv-bg img{width:100%;height:100%;object-fit:cover;display:block}
 .npv::after{
-  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  content:"";position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:0;pointer-events:none;
   background:linear-gradient(160deg,rgba(var(--paper-rgb),.55),transparent 48%,rgba(var(--paper-rgb),.45));
 }
 .npv-top,.npv-main,.npv-foot{position:relative;z-index:1}
@@ -1000,7 +999,7 @@ button.fc-cov{border:0;padding:0;font:inherit;cursor:pointer;transition:transfor
   display:grid;place-items:center;background:var(--cover-grad);color:rgba(var(--ink-rgb),.24);
   box-shadow:0 28px 60px -26px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.08);
 }
-.npv-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.npv-cover img{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .npv-cover svg{width:46px;height:46px}
 .npv-meta{width:100%;max-width:380px;text-align:center;min-width:0;position:relative;padding:0 38px}
 .npv-fav-abs{position:absolute;top:-4px;right:-2px;width:34px;height:34px;color:var(--ink-3)}
@@ -1434,7 +1433,7 @@ html[data-shell="mobile"] .import-row input{font-size:16px}
   /* 安全区变量默认 0：网页端 / 桌面端保持原布局；
      只有移动客户端（html[data-shell="mobile"]）才按系统安全区让位 */
   --car-st:0px;--car-sb:0px;--car-sl:0px;--car-sr:0px;
-  position:absolute;inset:0;z-index:70;display:none;flex-direction:column;overflow:hidden;
+  position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:70;display:none;flex-direction:column;overflow:hidden;
   background:#0a0910;color:#fff;
 }
 /* 移动壳（iOS / Android）里车载层铺满整个 WebView（含状态栏 / 底部横条），退出按钮与进度条按系统安全区让位 */
@@ -1444,12 +1443,12 @@ html[data-shell="mobile"] .car{
 }
 .car.open{display:flex;animation:npvIn .22s cubic-bezier(.2,.8,.3,1)}
 .car-bg{
-  position:absolute;inset:-80px;z-index:0;pointer-events:none;opacity:.16;
+  position:absolute;top:-80px;right:-80px;bottom:-80px;left:-80px;inset:-80px;z-index:0;pointer-events:none;opacity:.16;
   filter:blur(70px) saturate(1.5);transform:scale(1.15);
 }
 .car-bg img{width:100%;height:100%;object-fit:cover;display:block}
 .car::after{
-  content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
+  content:"";position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:0;pointer-events:none;
   background:radial-gradient(circle at 50% 32%,rgba(124,92,255,.11),transparent 58%),
              linear-gradient(180deg,rgba(10,9,16,.35),transparent 28%,rgba(10,9,16,.62));
 }
@@ -1486,7 +1485,7 @@ html[data-shell="mobile"] .car{
 }
 .car-disc.spin{animation-play-state:running}
 /* 滑动换歌「换碟」：ghost 是旧碟的克隆层整张滑出；cd-hold 停掉自转，cd-in-* 让新碟从另一侧滑入（清场后即恢复自转） */
-.car-disc.cd-ghost{position:absolute;inset:0;z-index:1;pointer-events:none;animation:none!important}
+.car-disc.cd-ghost{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:1;pointer-events:none;animation:none!important}
 .car-disc.cd-ghost.cd-out-l{animation:carCdOutL .44s cubic-bezier(.4,0,.2,1) forwards!important}
 .car-disc.cd-ghost.cd-out-r{animation:carCdOutR .44s cubic-bezier(.4,0,.2,1) forwards!important}
 @keyframes carCdOutL{from{transform:translateX(0) scale(1);opacity:1}to{transform:translateX(-118%) scale(.92);opacity:0}}
@@ -1504,7 +1503,7 @@ html[data-shell="mobile"] .car{
   background:linear-gradient(145deg,#3b2d60,#241f3a);
   box-shadow:0 0 0 2px rgba(255,255,255,.09),inset 0 0 24px rgba(0,0,0,.25);
 }
-.car-disc-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.car-disc-art img{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .car-disc-art svg{width:34%;height:34%;color:#fff;position:relative;z-index:1}
 /* 无封面（本地文件 / 电台 / 封面加载失败）：中心做一张「唱片标芯」——紫调标签 + 同心细纹 + 偏心高光 */
 .car-disc-art.no-art{
@@ -1514,7 +1513,7 @@ html[data-shell="mobile"] .car{
   box-shadow:0 0 0 2px rgba(255,255,255,.13),0 0 0 11px rgba(255,255,255,.035),inset 0 0 36px rgba(0,0,0,.46);
 }
 .car-disc-art.no-art::after{
-  content:'';position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  content:'';position:absolute;top:0;right:0;bottom:0;left:0;inset:0;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.24) 0%,rgba(255,255,255,.05) 28%,transparent 46%);
 }
 .car-disc-hole{
@@ -1523,17 +1522,19 @@ html[data-shell="mobile"] .car{
   box-shadow:0 0 0 3px rgba(255,255,255,.28),0 0 0 6px rgba(0,0,0,.38),inset 0 2px 6px rgba(0,0,0,.9);
 }
 /* 唱臂：左上角支点为圆心外沿；不拦截唱片的左右滑动手势。播放时落到唱片左缘（.on），暂停/空态摆到唱片外 */
-.car-arm{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:visible}
+.car-arm{position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:2;pointer-events:none;overflow:visible}
 .car-arm-svg{
-  position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;
+  position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;display:block;overflow:visible;
   filter:drop-shadow(0 8px 12px rgba(0,0,0,.42));
 }
 .car-arm-swing{
-  transform-box:view-box;transform-origin:12px 12px;
-  transform:rotate(15deg);
+  transform-box:view-box;transform-origin:12px -22px;
+  transform:rotate(12.8deg);
   transition:transform .58s cubic-bezier(.3,.86,.28,1);
 }
-.car-arm.on .car-arm-swing{transform:rotate(-6.75deg)}
+.car-arm.on .car-arm-swing{transform:rotate(-5.74deg)}
+/* 换碟 / 横拖期间：针头按暂停态收起，支点留在唱片上方不跟碟移动 */
+.car-arm.cd-swap .car-arm-swing{transform:rotate(12.8deg);transition-duration:.22s}
 @media (prefers-reduced-motion:reduce){.car-arm-swing{transition:none}}
 .car-meta{width:100%;max-width:560px;text-align:center;min-width:0}
 .car-title{
@@ -1617,4 +1618,124 @@ html[data-shell="mobile"] .car{
 .quality-opt.on{border-color:var(--accent);background:var(--accent-soft)}
 .quality-opt.on .q-main b{color:var(--accent-ink)}
 .quality-opt.on .q-radio{border-color:var(--accent)}
-.quality-opt.on .q-radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent)}
+.quality-opt.on .q-radio::after{content:"";position:absolute;top:3px;right:3px;bottom:3px;left:3px;inset:3px;border-radius:50%;background:var(--accent)}
+
+/* ===== Android 8/9 老 WebView 兼容（Chromium < 79）：min()/clamp()/aspect-ratio/flex gap/dvh 回退 =====
+   inset 简写已全部展开为四边；本块由 @supports 探针隔离，现代浏览器完全不受影响 */
+@supports not (width: min(1px, 2px)) {
+  .win{width:100%;height:100%;max-width:none;max-height:none}
+  .p-progress{width:480px;max-width:40vw}
+  .toast{max-width:520px}
+  .modal-box{width:400px;max-width:100%}
+  .npv-cover{width:220px;max-width:100%}
+  .npv-prog,.npv-btns{width:100%;max-width:760px}
+  .q-menu{width:292px;max-width:calc(100vw - 44px)}
+  .q-menu.q-menu-snd{max-height:360px}
+  .car-disc-wrap{width:340px;height:340px}
+  .car-prog{width:calc(100% - 44px);max-width:520px}
+  .car-controls > *{margin:0 10px}
+  html[data-shell="mobile"],html[data-shell="mobile"] body{height:100vh}
+  @media (max-height:700px){.car-disc-wrap{width:250px;height:250px}}
+  @media (max-width:980px){.npv-cover{width:150px;max-width:40vw}.q-menu.q-menu-snd{max-height:300px}}
+}
+
+/* 车载模式真全屏：网页端/车机进入车载时，去掉仿桌面窗口的圆角、边框与四周留白（老内核同样生效） */
+html.car-mode .stage{padding:0}
+html.car-mode .win{
+  width:100%;height:100%;max-width:none;max-height:none;
+  border:0;border-radius:0;box-shadow:none;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+}
+
+/* 车机横屏低高度（如 1280×480）：收紧纵向间距，保证控制键与进度条完整可见 */
+@media (max-height:520px){
+  .car-top{padding-top:8px}
+  .car-body{gap:6px;padding:2px 16px}
+  .car-disc-wrap{width:190px;height:190px}
+  .car-title{font-size:21px}
+  .car-artist{font-size:13px;margin-top:3px}
+  .car-lyric{margin-top:4px}
+  .car-lyr-now{font-size:15px}
+  .car-controls{gap:12px}
+  .car-btn{width:54px;height:54px}
+  .car-btn svg{width:23px;height:23px}
+  .car-play{width:72px;height:72px}
+  .car-play svg{width:30px;height:30px}
+  .car-extra .car-btn{width:48px;height:48px}
+  .car-prog{margin-bottom:6px}
+}
+
+/* 网页端渐变壁纸已在客户端弃用：全局改为纯色底（--bg 见 :root / 暗色主题） */
+
+/* 车机横屏（宽而矮）：主界面贴边铺满，避免两侧大片留白 */
+@media (orientation:landscape) and (max-height:760px){
+  .stage{padding:0}
+  .win{
+    width:100%;height:100%;max-width:none;max-height:none;
+    border:0;border-radius:0;box-shadow:none;
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}
+
+/* 车载模式横屏通用：分成等宽左右两区，播放功能区在左区居中、CD 在右区居中；竖屏仍为上下单列 */
+@media (orientation:landscape){
+  .car-top{
+    justify-content:flex-start;
+    padding:calc(16px + var(--car-st)) calc(24px + var(--car-sr)) 0 calc(28px + var(--car-sl));
+  }
+  .car-body{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    grid-template-rows:auto auto auto;
+    grid-template-areas:"meta disc" "controls disc" "extra disc";
+    align-content:center;align-items:center;justify-items:center;
+    grid-row-gap:18px;row-gap:18px;
+    padding:4px calc(20px + var(--car-sr)) 4px calc(20px + var(--car-sl));
+  }
+  .car-meta{grid-area:meta;text-align:center;max-width:640px}
+  .car-lyric{align-items:center}
+  .car-controls{grid-area:controls;justify-content:center;gap:36px}
+  .car-btn{width:100px;height:100px}
+  .car-btn svg{width:40px;height:40px}
+  .car-play{width:132px;height:132px}
+  .car-play svg{width:52px;height:52px}
+  .car-extra{grid-area:extra;justify-content:center}
+  .car-extra .car-btn{width:84px;height:84px}
+  .car-extra .car-btn svg{width:34px;height:34px}
+  .car-disc-wrap{
+    grid-area:disc;align-self:center;justify-self:center;
+    width:380px;height:380px;
+    width:min(60vh,440px);height:min(60vh,440px);
+  }
+  .car-prog{
+    width:900px;max-width:64%;
+    width:min(900px,64%);
+    margin:0 auto calc(20px + var(--car-sb));
+  }
+  .car-title{font-size:32px}
+  .car-artist{font-size:16px}
+  .car-lyr-now{font-size:18px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .car-top{padding-top:calc(8px + var(--car-st))}
+  .car-body{
+    grid-row-gap:10px;row-gap:10px;
+    padding:2px calc(16px + var(--car-sr)) 2px calc(16px + var(--car-sl));
+  }
+  .car-disc-wrap{
+    width:250px;height:250px;
+    width:min(54vh,280px);height:min(54vh,280px);
+  }
+  .car-title{font-size:24px}
+  .car-artist{font-size:13px;margin-top:3px}
+  .car-lyric{margin-top:4px}
+  .car-lyr-now{font-size:14px}
+  .car-controls{gap:20px}
+  .car-btn{width:72px;height:72px}
+  .car-btn svg{width:30px;height:30px}
+  .car-play{width:96px;height:96px}
+  .car-play svg{width:38px;height:38px}
+  .car-extra .car-btn{width:60px;height:60px}
+  .car-extra .car-btn svg{width:26px;height:26px}
+  .car-prog{margin-bottom:calc(8px + var(--car-sb))}
+}

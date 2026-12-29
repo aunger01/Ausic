@@ -47,7 +47,7 @@
   document.documentElement.dataset.theme = 'auto';
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=20261229-63">
+<link rel="stylesheet" href="style.css?v=20261229-67">
 </head>
 <body>
 <div class="stage">
@@ -56,7 +56,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261229-63" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261229-67" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -260,17 +260,17 @@
                   <stop offset="0" stop-color="#e6d9ff"/><stop offset=".55" stop-color="#9a6dff"/><stop offset="1" stop-color="#6a3fe0"/>
                 </linearGradient>
               </defs>
-              <!-- 底座（固定）：唱片左上角外的支点 -->
-              <circle cx="12" cy="12" r="21" fill="#13121c" stroke="rgba(255,255,255,.16)" stroke-width="1.4"/>
-              <circle cx="12" cy="12" r="15" fill="url(#car-arm-plate)"/>
-              <circle cx="12" cy="12" r="15" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="1"/>
-              <circle cx="12" cy="12" r="4.6" fill="#241f38" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
-              <!-- 唱臂：绕支点 (12,12) 摆动；.on 时唱针落到唱片左缘，否则摆在唱片外 -->
+              <!-- 底座（固定）：高于唱片顶缘的支点，换碟 / 拖拽时始终不动 -->
+              <circle cx="12" cy="-22" r="21" fill="#13121c" stroke="rgba(255,255,255,.16)" stroke-width="1.4"/>
+              <circle cx="12" cy="-22" r="15" fill="url(#car-arm-plate)"/>
+              <circle cx="12" cy="-22" r="15" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="1"/>
+              <circle cx="12" cy="-22" r="4.6" fill="#241f38" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
+              <!-- 唱臂：绕支点 (12,-22) 摆动；.on 时唱针落到唱片左缘，否则（暂停 / 换碟）摆在唱片外 -->
               <g class="car-arm-swing">
-                <rect x="8.2" y="-14" width="7.6" height="20" rx="3.8" fill="url(#car-arm-rod)"/>
-                <circle cx="12" cy="-15" r="7.4" fill="#252233" stroke="rgba(255,255,255,.28)" stroke-width="1.1"/>
-                <rect x="7.2" y="0" width="9.6" height="180" rx="4.8" fill="url(#car-arm-rod)"/>
-                <rect x="9.2" y="6" width="1.8" height="164" rx=".9" fill="rgba(255,255,255,.45)"/>
+                <rect x="8.2" y="-48" width="7.6" height="20" rx="3.8" fill="url(#car-arm-rod)"/>
+                <circle cx="12" cy="-49" r="7.4" fill="#252233" stroke="rgba(255,255,255,.28)" stroke-width="1.1"/>
+                <rect x="7.2" y="-34" width="9.6" height="214" rx="4.8" fill="url(#car-arm-rod)"/>
+                <rect x="9.2" y="-28" width="1.8" height="198" rx=".9" fill="rgba(255,255,255,.45)"/>
                 <rect x="-3.4" y="159" width="9.5" height="5.2" rx="2.6" fill="url(#car-arm-rod)"/>
                 <rect x="0" y="162" width="24" height="34" rx="9" fill="url(#car-arm-cart)" stroke="rgba(255,255,255,.38)" stroke-width=".9"/>
                 <rect x="4.6" y="167" width="14.8" height="5.2" rx="2.6" fill="rgba(255,255,255,.24)"/>
@@ -329,13 +329,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261229-63"></script>
-<script src="js/providers.js?v=20261229-63"></script>
-<script src="js/lx.js?v=20261229-63"></script>
-<script src="js/radio.js?v=20261229-63"></script>
+<script src="js/store.js?v=20261229-67"></script>
+<script src="js/providers.js?v=20261229-67"></script>
+<script src="js/lx.js?v=20261229-67"></script>
+<script src="js/radio.js?v=20261229-67"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261229-63"></script>
-<script src="js/app.js?v=20261229-63"></script>
+<script src="js/desktop.js?v=20261229-67"></script>
+<script src="js/app.js?v=20261229-67"></script>
 <script>
   (function () {
     if (!('serviceWorker' in navigator)) return;
