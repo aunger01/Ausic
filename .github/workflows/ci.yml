@@ -1,0 +1,32 @@
+# 轻量编译验证：每次 push 到 main 时在 Windows runner 上跑 cargo check，
+# 保证 src-tauri 的 Rust 改动（如新增 Tauri 命令）至少能编译通过，不必等到打 tag 的完整打包流程。
+# 完整多平台打包仍走 desktop-release.yml（tag v* / 手动触发）。
+name: Ausic CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src-tauri/**'
+      - '.github/workflows/ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # 依赖缓存：命中时能省掉大部分 crates 下载与编译时间
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: cargo check
+        working-directory: src-tauri
+        run: cargo check --locked
