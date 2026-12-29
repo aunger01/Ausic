@@ -20,6 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # tauri::generate_context! 要求 frontendDist（../dist）真实存在；
+      # dist 是构建产物不入库，check 前先用与打包流程一致的 prepare 脚本生成
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: prepare dist
+        run: node scripts/prepare-dist.mjs
+
       - uses: dtolnay/rust-toolchain@stable
 
       # 依赖缓存：命中时能省掉大部分 crates 下载与编译时间
