@@ -1324,8 +1324,9 @@
     toast('已导出 JSON 备份：' + ex.tracks.length + ' 首');
   }
   function pickRestoreJSON() {
-    if (DK) {
-      // 桌面客户端走原生文件对话框，不再用 <input type=file>（WebView 会在选择前弹「上传到此站点」）
+    if (DK && DK.isDesktop) {
+      // 桌面客户端走原生文件对话框，不再用 <input type=file>（WebView 会在选择前弹「上传到此站点」）；
+      // 手机壳（Android / iOS）没有原生对话框桥，须走 <input type=file> 调起系统文件选择器
       DK.pickFiles('json', false).then(async (paths) => {
         if (!paths.length) return;
         try {
@@ -1415,7 +1416,7 @@
   }
 
   function pickRestoreM3U() {
-    if (DK) {
+    if (DK && DK.isDesktop) {
       DK.pickFiles('m3u', false).then(async (paths) => {
         if (!paths.length) return;
         try {
@@ -3509,14 +3510,14 @@
         if (!S.favorites.length) toast('还没有收藏的歌'); else playFrom(S.favorites, 0);
         return true;
       case 'pick-files': {
-        if (DK) {
+        if (DK && DK.isDesktop) {
           DK.pickFiles('audio', true).then(filesFromPaths).then((fs) => { if (fs.length) importFiles(fs); });
           return true;
         }
         $('#file-input').click(); return true;
       }
       case 'pick-dir': {
-        if (DK) {
+        if (DK && DK.isDesktop) {
           DK.pickFolder().then(filesFromPaths).then((fs) => { if (fs.length) importFiles(fs); });
           return true;
         }
@@ -3755,7 +3756,7 @@
         return true;
       }
       case 'pick-lx': {
-        if (DK) {
+        if (DK && DK.isDesktop) {
           DK.pickFiles('script', false).then(filesFromPaths).then((fs) => { if (fs.length) addLxFromFile(fs[0]); });
           return true;
         }

@@ -16,7 +16,8 @@ import java.io.File;
  * 安卓 7.0 起不允许把文件路径直接交给别的应用，必须用 FileProvider 包成 content:// 地址并授予临时读权限；
  * 同时需要清单里声明 REQUEST_INSTALL_PACKAGES，且用户已允许本应用「安装未知应用」。
  * 由 Rust 侧通过 JNI（ndk_context 提供的 Application Context）静态调用 {@link #install(Context, String)}。
- * 返回值："ok" 已拉起系统安装器；"need_permission" 已跳到授权页；"err:xxx" 失败原因。
+ * 返回值："ok" 已拉起系统安装器（Rust 侧随后延迟退出自身，避免国产 ROM 判定「应用正在运行」而拒绝安装）；
+ * "need_permission" 已跳到授权页；"err:xxx" 失败原因。
  */
 public final class AusicInstall {
     private AusicInstall() {}

@@ -1476,7 +1476,8 @@ fn update_cancel(ustate: State<'_, UpdateState>) {
     ustate.cancel.store(true, Ordering::SeqCst);
 }
 
-/// 下载完成后启动安装：Windows 运行安装程序后退出自身；macOS 打开 dmg；Linux AppImage 自替换 / 其余打开所在文件夹
+/// 下载完成后启动安装：Windows 运行安装程序后退出自身；macOS 打开 dmg；Linux AppImage 自替换 / 其余打开所在文件夹；
+/// Android 拉起系统安装界面后延迟退出自身（避免国产 ROM 安装器判定「应用正在运行」而拒绝安装）
 #[tauri::command]
 fn update_install(app: AppHandle, path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
@@ -1534,8 +1535,18 @@ fn update_install(app: AppHandle, path: String) -> Result<String, String> {
     }
     #[cfg(target_os = "android")]
     {
-        let _ = app;
-        return android_install_apk(&p);
+        let msg = android_install_apk(&p)?;
+        if msg.starts_with("已打开系统安装界面") {
+            // 拉起 PackageInstaller 后主动退出：部分国产 ROM 在自更新时若发现本应用仍在前台，
+            // 会弹「应用正在运行」并直接阻止安装（甚至先强制结束进程）。延迟 600ms 等安装界面
+            // 接过 Intent 再退，和 Windows 分支一致；need_permission 分支不退出，用户授权后回来再点。
+            let h = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(600));
+                h.exit(0);
+            });
+        }
+        return Ok(msg);
     }
     #[cfg(target_os = "ios")]
     {
