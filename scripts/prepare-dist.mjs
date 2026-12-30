@@ -12,6 +12,7 @@ mkdirSync(out, { recursive: true });
 const entries = [
   'index.html',
   'style.css',
+  'style-classic.css',
   'manifest.json',
   'sw.js',
   'js',
