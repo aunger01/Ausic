@@ -94,16 +94,23 @@
     const m = /(?:^|[#&])theme=(dark|light)(?:&|$)/.exec(location.hash || '');
     return m ? m[1] : '';
   }
-  /* ---- 主题色方案：clean（科技简洁 · 默认）/ classic（经典调色 · 原 UI + 6 主题色） ---- */
-  const SKINS = [['clean', '科技简洁'], ['classic', '经典调色']];
-  const SKIN_LABEL = { clean: '科技简洁', classic: '经典调色' };
+  /* ---- 主题色方案：clean（科技简洁 · 新 UI 内置配色）/ flat（清新简约 · 扁平版）/ classic（经典调色 · 原 UI + 6 主题色） ---- */
+  const SKINS = [['clean', '科技简洁'], ['flat', '清新简约'], ['classic', '经典调色']];
+  const SKIN_LABEL = { clean: '科技简洁', flat: '清新简约', classic: '经典调色' };
+  const SKIN_V = '20261230-70';
+  /* 样式表路由：经典调色用原版样式表；清新简约只在车载模式临时沿用经典调色的车载样式（进车载切过去、退出切回来） */
+  function syncSkinCss() {
+    const link = document.getElementById('skin-css');
+    if (!link) return;
+    const useClassic = S.skin === 'classic' || (S.skin === 'flat' && !!S.carOpen);
+    link.href = (useClassic ? 'style-classic.css' : 'style.css') + '?v=' + SKIN_V;
+  }
   function applySkin(id, noSave) {
     if (id === 'tech') id = 'clean'; // 兼容本地试验旧值
     if (!SKIN_LABEL[id]) id = 'clean';
     S.skin = id;
     document.documentElement.dataset.skin = id;
-    const link = document.getElementById('skin-css');
-    if (link) link.href = (id === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-69';
+    syncSkinCss();
     if (!noSave) ls.set('skin', id);
   }
   /* ---- 主题色（仅音乐应用内）：默认橙色，与深浅模式自由组合 ---- */
@@ -706,6 +713,7 @@
     renderCar();
     setProgressUI(S.time || 0, S.dur || ((S.current && S.current.dur) || 0));
     S.carOpen = true;
+    syncSkinCss();                                          // 清新简约：车载切换为经典调色的原版车载样式
     document.documentElement.classList.add('car-mode');   // 车载模式铺满整个视口，去掉仿桌面窗口圆角与留白
     $('#car').classList.add('open');
     $('#car').setAttribute('aria-hidden', 'false');
@@ -713,6 +721,7 @@
   function closeCar() {
     if (!S.carOpen) return;
     S.carOpen = false;
+    syncSkinCss();                                          // 退出车载：清新简约切回扁平样式表
     document.documentElement.classList.remove('car-mode');
     $('#car').classList.remove('open');
     $('#car').setAttribute('aria-hidden', 'true');

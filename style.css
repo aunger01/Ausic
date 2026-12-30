@@ -2207,3 +2207,275 @@ html.car-mode .win{
   .car-extra .car-btn svg{width:26px;height:26px}
   .car-prog{margin-bottom:calc(8px + var(--car-sb))}
 }
+
+
+/* ============================================================
+   清新简约（flat）：与科技简洁同配色，去掉所有突出/凹陷/立体/阴影/描边特效
+   仅 html[data-skin="flat"] 生效，科技简洁与经典调色完全不受影响
+   ============================================================ */
+html[data-skin="flat"]{
+  /* 选中块 / 主色块：纯色，比未选深一档；去描边后靠色块层次区分 */
+  --pill-2:#DEE5F6;
+  --pill-grad:var(--pill-2);
+  --pill-grad-h:var(--pill-2);
+  --pill-bd:transparent;
+  /* 去边框：基础样式里所有 1px 边框（含内描边）统一透明 */
+  --card-bd:transparent;
+  /* 纯色块层次（浅色）：白底 < 卡片 < 列表行/输入块 < 悬停 */
+  --panel:#F6F8FC;
+  --surface:#F2F4F9;
+  --surface-3:#E7EBF4;
+  /* 全部立体 / 阴影特效归零 */
+  --pill-sh:none;
+  --pill-sh-h:none;
+  --pill-inset:none;
+  --card-sh:none;
+  --card-sh-h:none;
+  --ico-inset:none;
+  --shadow-ico:none;
+  --clay-sh:none;
+  --press-sh:none;
+  --press-veil:transparent;
+  --gloss:none;
+  --shadow:none;
+}
+html[data-skin="flat"][data-theme="dark"]{
+  --pill-bd:transparent;--card-bd:transparent;--pill-grad:var(--pill-2);--pill-grad-h:var(--pill-2);
+  --panel:#1A1B21;--surface:#212229;--surface-3:#2B2D37;
+  --pill-sh:none;--pill-sh-h:none;--pill-inset:none;
+  --card-sh:none;--card-sh-h:none;--ico-inset:none;--shadow-ico:none;
+  --clay-sh:none;--press-sh:none;--press-veil:transparent;--gloss:none;--shadow:none;
+}
+@media (prefers-color-scheme:dark){
+  html[data-skin="flat"][data-theme="auto"]{
+    --pill-bd:transparent;--card-bd:transparent;--pill-grad:var(--pill-2);--pill-grad-h:var(--pill-2);
+    --panel:#1A1B21;--surface:#212229;--surface-3:#2B2D37;
+    --pill-sh:none;--pill-sh-h:none;--pill-inset:none;
+    --card-sh:none;--card-sh-h:none;--ico-inset:none;--shadow-ico:none;
+    --clay-sh:none;--press-sh:none;--press-veil:transparent;--gloss:none;--shadow:none;
+  }
+}
+
+/* 全局去阴影、去毛玻璃（纯平面材质） */
+html[data-skin="flat"] *,
+html[data-skin="flat"] *::before,
+html[data-skin="flat"] *::after{ box-shadow:none !important; text-shadow:none !important; }
+html[data-skin="flat"] .win,
+html[data-skin="flat"] .glass,
+html[data-skin="flat"] .npv-bg,
+html[data-skin="flat"] .modal-box,
+html[data-skin="flat"] .q-menu,
+html[data-skin="flat"] .car,
+html[data-skin="flat"] .car::after,
+html[data-skin="flat"] .car-bg{ -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+
+/* 去悬停上浮、去按压凹陷/缩放；点击仅留轻微变色 */
+html[data-skin="flat"] .src-row.as-btn:hover,
+html[data-skin="flat"] .pl-line .src-row.as-btn:hover,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:hover,
+html[data-skin="flat"] .btn:hover,
+html[data-skin="flat"] .icon-btn:hover,
+html[data-skin="flat"] .chip:hover,
+html[data-skin="flat"] .mchip:hover{ transform:none !important; }
+html[data-skin="flat"] body .btn:active,
+html[data-skin="flat"] body .icon-btn:active,
+html[data-skin="flat"] body .chip:active,
+html[data-skin="flat"] body .mchip:active,
+html[data-skin="flat"] body .theme-opt:active,
+html[data-skin="flat"] body .accent-opt:active,
+html[data-skin="flat"] body .quality-opt:active,
+html[data-skin="flat"] body .q-pill:active,
+html[data-skin="flat"] body .r-tab:active,
+html[data-skin="flat"] body .r-pill:active,
+html[data-skin="flat"] body .hot-q-item:active,
+html[data-skin="flat"] body .mod-add:active,
+html[data-skin="flat"] body .dir-play:active,
+html[data-skin="flat"] body .pl-play-btn:active,
+html[data-skin="flat"] body .pl-more-btn:active,
+html[data-skin="flat"] body .p-play:active,
+html[data-skin="flat"] body .fav-card-play:active,
+html[data-skin="flat"] body .fc-radio:active,
+html[data-skin="flat"] body .about-link:active,
+html[data-skin="flat"] body .detail-head button:active,
+html[data-skin="flat"] body .desk-back button:active,
+html[data-skin="flat"] body .selbar button:active,
+html[data-skin="flat"] body .modal-box button:active,
+html[data-skin="flat"] body .nav-item:active,
+html[data-skin="flat"] body .row:active,
+html[data-skin="flat"] body .dir-row:active,
+html[data-skin="flat"] body .src-row.as-btn:active,
+html[data-skin="flat"] body .pl-line .src-row.as-btn:active,
+html[data-skin="flat"] body .fav-card:active,
+html[data-skin="flat"] body .about-entry:active,
+html[data-skin="flat"] body .r-row:active,
+html[data-skin="flat"] body .p-track:active{
+  transform:none !important;
+  box-shadow:none !important;
+  filter:brightness(.96);
+  transition-duration:.08s;
+}
+
+/* 去标题下划线 / 分割细线：标题与下方组件之间只留留白，不再用线相连 */
+html[data-skin="flat"] .mod-h,
+html[data-skin="flat"] .dir-row,
+html[data-skin="flat"] .mod-theme,
+html[data-skin="flat"] .mod-accent,
+html[data-skin="flat"] .mod-quality,
+html[data-skin="flat"] .about-link,
+html[data-skin="flat"] .modal-foot,
+html[data-skin="flat"] .npv-top,
+html[data-skin="flat"] .npv-foot,
+html[data-skin="flat"] .ip-row,
+html[data-skin="flat"] .ip-more,
+html[data-skin="flat"] .r-import-acts,
+html[data-skin="flat"] .import-preview,
+html[data-skin="flat"] .import-restore{ border-top:0; border-bottom:0; }
+html[data-skin="flat"] .npv-lyr-pane{ border:0; background:var(--surface); }
+
+/* 去描边后，用纯色填充保持可辨识（不再补 1px 边框） */
+html[data-skin="flat"] .btn.ghost{ background:var(--surface); }
+html[data-skin="flat"] .btn.ghost:hover{ background:var(--surface-3); }
+html[data-skin="flat"] .hot-q-item:hover{ background:var(--surface-3); }
+html[data-skin="flat"] .src-row.as-btn:hover{ background:var(--surface-3); }
+html[data-skin="flat"] .selbar{ background:var(--surface); }
+html[data-skin="flat"] .export-opt{ background:var(--surface); }
+html[data-skin="flat"] .export-opt:hover{ background:var(--surface-3); }
+html[data-skin="flat"] .rail-tab.on,
+html[data-skin="flat"] .r-tab.on{ background:var(--pill-grad); color:var(--pill-ink); }
+html[data-skin="flat"] .quality-opt.on{ background:var(--pill-grad); }
+html[data-skin="flat"] .q-menu{ background:var(--panel); }
+
+/* 马卡龙卡片与立体图标 → 同色系纯色平面（无描边） */
+html[data-skin="flat"] .fav-card{ background:#FFF4F4; }
+html[data-skin="flat"] .radio-card{ background:#F1F5FF; }
+html[data-skin="flat"] .fc-cov{ background:#FFFFFF; }
+html[data-skin="flat"] .nav-item[data-view="local"]>svg,
+html[data-skin="flat"] .dir-ic{ color:#C07A45; background:#FFF1E6; }
+html[data-skin="flat"] .nav-item[data-view="search"]>svg,
+html[data-skin="flat"] .pl-line .src-row.as-btn>svg,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+2) .dir-ic,
+html[data-skin="flat"] .about-link-ic,
+html[data-skin="flat"] .drop>svg{ color:#4277D6; background:#EDF4FF; }
+html[data-skin="flat"] .nav-item[data-view="favorites"]>svg,
+html[data-skin="flat"] .fav-card-ic,
+html[data-skin="flat"] .pl-line:nth-child(4n+3) .src-row.as-btn>svg,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+4) .dir-ic{ color:#D86B81; background:#FFF0F3; }
+html[data-skin="flat"] .nav-item[data-view="radio-fav"]>svg,
+html[data-skin="flat"] .about-entry-ic,
+html[data-skin="flat"] .pl-line:nth-child(4n+4) .src-row.as-btn>svg,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+5) .dir-ic{ color:#7B62C9; background:#F3EEFF; }
+html[data-skin="flat"] .nav-item[data-view="playlists"]>svg,
+html[data-skin="flat"] .dir-create .dir-ic,
+html[data-skin="flat"] .pl-line:nth-child(4n+2) .src-row.as-btn>svg,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+3) .dir-ic{ color:#2C9C75; background:#EDFBF4; }
+html[data-skin="flat"] .nav-item[data-view="radio"]>svg,
+html[data-skin="flat"] .empty .eic{ color:#C07A45; background:#FFF1E6; }
+html[data-skin="flat"] .radio-card .fav-card-ic{ color:#4B67C9; background:#E9EEFF; }
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+2) .dir-ic{ color:#4277D6; background:#EDF4FF; }
+html[data-skin="flat"] .pl-line .src-row.as-btn,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row{ background:var(--surface); }
+html[data-skin="flat"] .pl-line .src-row.as-btn:hover,
+html[data-skin="flat"] .mine-view .mod:not(.mine-settings-row) > .dir-row:hover{ background:var(--surface-3); }
+html[data-skin="flat"] .about-logo,
+html[data-skin="flat"] .app-logo{ background:#E9EEFF; }
+html[data-skin="flat"] .player{ background:var(--surface); }
+
+/* 暗色：同色系深灰纯色底（无描边） */
+html[data-skin="flat"][data-theme="dark"] .fav-card{ background:#2A2227; }
+html[data-skin="flat"][data-theme="dark"] .radio-card{ background:#222738; }
+html[data-skin="flat"][data-theme="dark"] .fc-cov{ background:#22242B; }
+html[data-skin="flat"][data-theme="dark"] .nav-item[data-view="local"]>svg,
+html[data-skin="flat"][data-theme="dark"] .dir-ic,
+html[data-skin="flat"][data-theme="dark"] .nav-item[data-view="radio"]>svg,
+html[data-skin="flat"][data-theme="dark"] .empty .eic{ color:#F0B894; background:#3D2E25; }
+html[data-skin="flat"][data-theme="dark"] .nav-item[data-view="search"]>svg,
+html[data-skin="flat"][data-theme="dark"] .pl-line .src-row.as-btn>svg,
+html[data-skin="flat"][data-theme="dark"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+2) .dir-ic,
+html[data-skin="flat"][data-theme="dark"] .about-link-ic,
+html[data-skin="flat"][data-theme="dark"] .drop>svg{ color:#9DBCF2; background:#263447; }
+html[data-skin="flat"][data-theme="dark"] .nav-item[data-view="favorites"]>svg,
+html[data-skin="flat"][data-theme="dark"] .fav-card-ic,
+html[data-skin="flat"][data-theme="dark"] .pl-line:nth-child(4n+3) .src-row.as-btn>svg,
+html[data-skin="flat"][data-theme="dark"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+4) .dir-ic{ color:#F0A7B7; background:#3D2A31; }
+html[data-skin="flat"][data-theme="dark"] .nav-item[data-view="radio-fav"]>svg,
+html[data-skin="flat"][data-theme="dark"] .about-entry-ic,
+html[data-skin="flat"][data-theme="dark"] .pl-line:nth-child(4n+4) .src-row.as-btn>svg,
+html[data-skin="flat"][data-theme="dark"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+5) .dir-ic{ color:#C6B2F5; background:#322C45; }
+html[data-skin="flat"][data-theme="dark"] .nav-item[data-view="playlists"]>svg,
+html[data-skin="flat"][data-theme="dark"] .dir-create .dir-ic,
+html[data-skin="flat"][data-theme="dark"] .pl-line:nth-child(4n+2) .src-row.as-btn>svg,
+html[data-skin="flat"][data-theme="dark"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+3) .dir-ic{ color:#8ED9BE; background:#253B35; }
+html[data-skin="flat"][data-theme="dark"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+2) .dir-ic{ color:#9DBCF2; background:#263447; }
+html[data-skin="flat"][data-theme="dark"] .radio-card .fav-card-ic{ color:#A8C0F7; background:#243048; }
+html[data-skin="flat"][data-theme="dark"] .about-logo,
+html[data-skin="flat"][data-theme="dark"] .app-logo{ background:#243048; }
+@media (prefers-color-scheme:dark){
+  html[data-skin="flat"][data-theme="auto"] .fav-card{ background:#2A2227; }
+  html[data-skin="flat"][data-theme="auto"] .radio-card{ background:#222738; }
+  html[data-skin="flat"][data-theme="auto"] .fc-cov{ background:#22242B; }
+  html[data-skin="flat"][data-theme="auto"] .nav-item[data-view="local"]>svg,
+  html[data-skin="flat"][data-theme="auto"] .dir-ic,
+  html[data-skin="flat"][data-theme="auto"] .nav-item[data-view="radio"]>svg,
+  html[data-skin="flat"][data-theme="auto"] .empty .eic{ color:#F0B894; background:#3D2E25; }
+  html[data-skin="flat"][data-theme="auto"] .nav-item[data-view="search"]>svg,
+  html[data-skin="flat"][data-theme="auto"] .pl-line .src-row.as-btn>svg,
+  html[data-skin="flat"][data-theme="auto"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+2) .dir-ic,
+  html[data-skin="flat"][data-theme="auto"] .about-link-ic,
+  html[data-skin="flat"][data-theme="auto"] .drop>svg{ color:#9DBCF2; background:#263447; }
+  html[data-skin="flat"][data-theme="auto"] .nav-item[data-view="favorites"]>svg,
+  html[data-skin="flat"][data-theme="auto"] .fav-card-ic,
+  html[data-skin="flat"][data-theme="auto"] .pl-line:nth-child(4n+3) .src-row.as-btn>svg,
+  html[data-skin="flat"][data-theme="auto"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+4) .dir-ic{ color:#F0A7B7; background:#3D2A31; }
+  html[data-skin="flat"][data-theme="auto"] .nav-item[data-view="radio-fav"]>svg,
+  html[data-skin="flat"][data-theme="auto"] .about-entry-ic,
+  html[data-skin="flat"][data-theme="auto"] .pl-line:nth-child(4n+4) .src-row.as-btn>svg,
+  html[data-skin="flat"][data-theme="auto"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+5) .dir-ic{ color:#C6B2F5; background:#322C45; }
+  html[data-skin="flat"][data-theme="auto"] .nav-item[data-view="playlists"]>svg,
+  html[data-skin="flat"][data-theme="auto"] .dir-create .dir-ic,
+  html[data-skin="flat"][data-theme="auto"] .pl-line:nth-child(4n+2) .src-row.as-btn>svg,
+  html[data-skin="flat"][data-theme="auto"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+3) .dir-ic{ color:#8ED9BE; background:#253B35; }
+  html[data-skin="flat"][data-theme="auto"] .mine-view .mod:not(.mine-settings-row) > .dir-row:nth-child(4n+2) .dir-ic{ color:#9DBCF2; background:#263447; }
+  html[data-skin="flat"][data-theme="auto"] .radio-card .fav-card-ic{ color:#A8C0F7; background:#243048; }
+  html[data-skin="flat"][data-theme="auto"] .about-logo,
+  html[data-skin="flat"][data-theme="auto"] .app-logo{ background:#243048; }
+}
+
+/* 车载页同步扁平化：纯色按键、纯色唱片、无高光/内阴影/涟漪/缩放 */
+html[data-skin="flat"] .car-bg{ opacity:0 !important; filter:none !important; }
+html[data-skin="flat"] .car::after{ background:none !important; }
+html[data-skin="flat"] .car-exit,
+html[data-skin="flat"] .car-btn{
+  color:#E8EAF2;background:#282A33;border:1px solid #3B3E4A;
+  transition:background .12s,color .12s,border-color .12s;
+}
+html[data-skin="flat"] .car-exit:hover,
+html[data-skin="flat"] .car-btn:hover{ background:#353844;color:#FFFFFF;border-color:#505464; }
+html[data-skin="flat"] .car-exit:active,
+html[data-skin="flat"] .car-btn:active{ transform:none !important;background:#202229; }
+html[data-skin="flat"] .car-btn[disabled]{ opacity:.65; }
+html[data-skin="flat"] .car-play{
+  color:#FFFFFF;background:#5A6FA8;border:1px solid #8399D4;
+}
+html[data-skin="flat"] .car-play:hover{ background:#6B82C0; }
+html[data-skin="flat"] .car-play:active{ transform:none !important;background:#4B5E99; }
+html[data-skin="flat"] .car-extra .car-btn.on{ color:#FFFFFF;background:#B06A86;border-color:#D493AC; }
+html[data-skin="flat"] .car-exit::after,
+html[data-skin="flat"] .car-btn::after,
+html[data-skin="flat"] .car-play::after,
+html[data-skin="flat"] .car-exit.tap::after,
+html[data-skin="flat"] .car-btn.tap::after,
+html[data-skin="flat"] .car-play.tap::after{ display:none !important; content:none !important; animation:none !important; }
+html[data-skin="flat"] .car-disc{
+  background:repeating-radial-gradient(circle at center,rgba(255,255,255,.06) 0 1px,transparent 1px 4px),#23252C;
+  border:1px solid #3B3E4A;
+}
+html[data-skin="flat"] .car-disc-art.no-art{
+  background:repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.08) 0 1px,transparent 1px 9px),#4B5E99;
+  border:1px solid #7F97D0;
+}
+html[data-skin="flat"] .car-disc-label{ background:#3B486F;border:1px solid #6E83C2; }
+html[data-skin="flat"] .car-disc-hole{ background:#181920;border:1px solid #4B4E5B; }
+html[data-skin="flat"] .car-arm-svg{ filter:none !important; }
+html[data-skin="flat"] .car-prog .p-bar::before{ background:#3B3E4A; }
+html[data-skin="flat"] .car-prog .p-bar-fill{ background:#A8C0F7; }
+html[data-skin="flat"] .car-prog .p-bar-knob{ background:#FFFFFF; }

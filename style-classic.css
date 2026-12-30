@@ -1742,3 +1742,16 @@ html.car-mode .win{
   .car-extra .car-btn svg{width:26px;height:26px}
   .car-prog{margin-bottom:calc(8px + var(--car-sb))}
 }
+
+/* 清新简约在车载模式复用经典样式时：把功能键提亮一档（仅 flat 生效，经典调色原样不动） */
+html[data-skin="flat"] .car-btn{
+  color:rgba(255,255,255,.84);
+  background:rgba(255,255,255,.075);
+  border-color:rgba(255,255,255,.28);
+}
+html[data-skin="flat"] .car-btn:hover{
+  color:#FFFFFF;
+  background:rgba(255,255,255,.13);
+  border-color:rgba(255,255,255,.44);
+}
+html[data-skin="flat"] .car-btn[disabled]{opacity:.66}
