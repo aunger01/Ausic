@@ -48,7 +48,7 @@
   document.documentElement.dataset.skin = skin;
   var cssLink = document.createElement('link');
   cssLink.id = 'skin-css'; cssLink.rel = 'stylesheet';
-  cssLink.href = (skin === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-70';
+  cssLink.href = (skin === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-71';
   document.head.appendChild(cssLink);
   if (saved !== 'auto') { document.documentElement.dataset.theme = saved; return; }
   var m = /(?:^|[#&])theme=(dark|light)(?:&|$)/.exec(location.hash || '');
@@ -64,7 +64,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261230-70" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261230-71" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -337,13 +337,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261230-70"></script>
-<script src="js/providers.js?v=20261230-70"></script>
-<script src="js/lx.js?v=20261230-70"></script>
-<script src="js/radio.js?v=20261230-70"></script>
+<script src="js/store.js?v=20261230-71"></script>
+<script src="js/providers.js?v=20261230-71"></script>
+<script src="js/lx.js?v=20261230-71"></script>
+<script src="js/radio.js?v=20261230-71"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261230-70"></script>
-<script src="js/app.js?v=20261230-70"></script>
+<script src="js/desktop.js?v=20261230-71"></script>
+<script src="js/app.js?v=20261230-71"></script>
 <script>
   (function () {
     if (!('serviceWorker' in navigator)) return;
