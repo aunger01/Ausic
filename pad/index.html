@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ausic Pad · 车机横屏兼容模式</title>
+<script>
+/* 直链入口：/pad/ → 根目录 ?pad=1 强制开启车机横屏兼容模式（左侧四栏 + 放大触控）。
+   保持所有资源仍在根目录，避免相对路径与离线缓存分裂；设置里选「关闭」会清掉 ?pad=1 回到原样。 */
+(function () {
+  var hash = location.hash || '';
+  var clean = hash.replace(/^(#|#&|&)?pad(?:[&=1]*)(&|$)/i, function (m, p1, p2) { return p2 ? '#' : ''; });
+  location.replace('../?' + 'pad=1' + clean);
+})();
+</script>
+</head>
+<body style="margin:0;background:#17151f;color:#ece8f4;font:14px system-ui,sans-serif;display:grid;place-items:center;height:100vh">
+正在进入车机横屏模式…
+</body>
+</html>

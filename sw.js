@@ -1,21 +1,23 @@
 /* Ausic Player · 离线缓存（仅同源静态资源，不缓存第三方音源 API 与音频流） */
-const CACHE = 'ausic-v71';
+const CACHE = 'ausic-v88';
 const SHELL = [
   '/',
   '/index.html',
+  '/pad/index.html',
   '/manifest.json',
   '/apple-touch-icon.png',
   '/icon-192.png',
-  '/app-logo.png?v=20261230-71',
+  '/app-logo.png?v=20261230-88',
   '/icon-512.png',
-  '/style.css?v=20261230-71',
-  '/style-classic.css?v=20261230-71',
-  '/js/store.js?v=20261230-71',
-  '/js/providers.js?v=20261230-71',
-  '/js/lx.js?v=20261230-71',
-  '/js/radio.js?v=20261230-71',
-  '/js/desktop.js?v=20261230-71',
-  '/js/app.js?v=20261230-71',
+  '/style.css?v=20261230-88',
+  '/style-classic.css?v=20261230-88',
+  '/layout-carpad.css?v=20261230-88',
+  '/js/store.js?v=20261230-88',
+  '/js/providers.js?v=20261230-88',
+  '/js/lx.js?v=20261230-88',
+  '/js/radio.js?v=20261230-88',
+  '/js/desktop.js?v=20261230-88',
+  '/js/app.js?v=20261230-88',
 ];
 
 self.addEventListener('install', (e) => {
@@ -38,7 +40,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/index.html')));
+    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).catch(() => caches.match('/index.html'))));
     return;
   }
   e.respondWith(

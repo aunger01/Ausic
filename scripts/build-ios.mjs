@@ -62,17 +62,28 @@ export function applyIosIcons(genAppleDir, iconsIosDir) {
   return { appIconDir, copied };
 }
 
-/** 给 Info.plist 打开「文件」App 共享：UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace。
- *  应用内更新在 iOS 上把 IPA 存到沙盒 Documents/updates，开启后用户可在「文件 → 我的 iPhone → Ausic」看到，再交给自签工具安装。 */
+/** 给 Info.plist 打 iOS 端必需的键：
+ *  - 文件共享 UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace：应用内更新把 IPA 存到沙盒 Documents/updates，用户可在「文件」里看到再交给自签工具；
+ *  - 后台音频 UIBackgroundModes = audio：锁屏 / 切后台 / CarPlay 蓝牙通道继续播放，锁屏与车机「正在播放」的歌词（mediaSession.metadata）也靠它保活。 */
 export function applyIosFileSharing(xml) {
   let next = xml;
   const keys = ['UIFileSharingEnabled', 'LSSupportsOpeningDocumentsInPlace'];
   const missing = keys.filter((k) => !new RegExp(`<key>\\s*${k}\\s*</key>`).test(next));
-  if (!missing.length) return next;
-  const add = missing.map((k) => `\t<key>${k}</key>\n\t<true/>\n`).join('');
-  const idx = next.lastIndexOf('</dict>');
-  if (idx < 0) throw new Error('Info.plist 结构异常：找不到根 </dict>');
-  return next.slice(0, idx) + add + next.slice(idx);
+  if (missing.length) {
+    const add = missing.map((k) => `\t<key>${k}</key>\n\t<true/>\n`).join('');
+    const idx = next.lastIndexOf('</dict>');
+    if (idx < 0) throw new Error('Info.plist 结构异常：找不到根 </dict>');
+    next = next.slice(0, idx) + add + next.slice(idx);
+  }
+  if (!/<key>\s*UIBackgroundModes\s*<\/key>/.test(next)) {
+    const add = '\t<key>UIBackgroundModes</key>\n\t<array>\n\t\t<string>audio</string>\n\t</array>\n';
+    const idx = next.lastIndexOf('</dict>');
+    if (idx < 0) throw new Error('Info.plist 结构异常：找不到根 </dict>');
+    next = next.slice(0, idx) + add + next.slice(idx);
+  } else if (!/<key>\s*UIBackgroundModes\s*<\/key>\s*<array>[\s\S]*?<string>\s*audio\s*<\/string>[\s\S]*?<\/array>/.test(next)) {
+    next = next.replace(/(<key>\s*UIBackgroundModes\s*<\/key>\s*<array>)/, '$1\n\t\t<string>audio</string>');
+  }
+  return next;
 }
 
 /** 递归查找指定文件名（限制深度，避免遍历 Xcode DerivedData 里的巨型缓存）。 */
@@ -170,7 +181,7 @@ function main() {
       console.log(`[ios] 已开启「文件」App 共享: ${file}`);
     }
   }
-  console.log(`[ios] Info.plist 文件共享处理完成（新写入 ${plistPatched} 个，共 ${plists.length} 个）`);
+  console.log(`[ios] Info.plist 处理完成（文件共享 + 后台音频，新写入 ${plistPatched} 个，共 ${plists.length} 个）`);
 
   const projects = findDirs([genDir], (name) => name.endsWith('.xcodeproj'), 6)
     .map((dir) => join(dir, 'project.pbxproj'))
@@ -197,7 +208,7 @@ function main() {
   if (!existsSync(appIcon)) fail('真机 .app 内缺少 AppIcon60x60@2x.png（应用图标未编入）');
   console.log(`[ios] 已编入应用图标: AppIcon60x60@2x.png（${statSync(appIcon).size} 字节）`);
 
-  // 保险：Xcode 构建出的 .app/Info.plist 可能是二进制 plist 或由工程重新生成，这里用 PlistBuddy 再确认一次文件共享键
+  // 保险：Xcode 构建出的 .app/Info.plist 可能是二进制 plist 或由工程重新生成，这里用 PlistBuddy 再确认一次文件共享键与后台音频
   const appPlist = join(app, 'Info.plist');
   for (const k of ['UIFileSharingEnabled', 'LSSupportsOpeningDocumentsInPlace']) {
     const probe = spawnSync('/usr/libexec/PlistBuddy', ['-c', `Print :${k}`, appPlist], { encoding: 'utf8' });
@@ -212,6 +223,23 @@ function main() {
   });
   if (!shareOk) fail('App Info.plist 未生效「文件」App 共享键');
   console.log('[ios] 已确认「文件」App 共享开启（UIFileSharingEnabled / LSSupportsOpeningDocumentsInPlace）');
+  // 后台音频：UIBackgroundModes 数组里必须有 audio，否则锁屏 / 切后台 / CarPlay 会断播，锁屏歌词也无从显示
+  const bgProbe = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :UIBackgroundModes', appPlist], { encoding: 'utf8' });
+  if (bgProbe.status !== 0) {
+    spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Add :UIBackgroundModes array', appPlist], { encoding: 'utf8' });
+  }
+  const bgList = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :UIBackgroundModes', appPlist], { encoding: 'utf8' });
+  if (!/\baudio\b/.test(bgList.stdout || '')) {
+    const add = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Add :UIBackgroundModes:0 string audio', appPlist], { encoding: 'utf8' });
+    if (add.status !== 0) {
+      // 数组已存在且非空时 :0 会冲突，退一步用 Append
+      const append = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Add :UIBackgroundModes: string audio', appPlist], { encoding: 'utf8' });
+      if (append.status !== 0) fail(`写入 UIBackgroundModes audio 到 App Info.plist 失败：${(append.stderr || add.stderr || '').trim()}`);
+    }
+  }
+  const bgOk = /\baudio\b/.test((spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :UIBackgroundModes', appPlist], { encoding: 'utf8' }).stdout) || '');
+  if (!bgOk) fail('App Info.plist 未生效后台音频键（UIBackgroundModes: audio）');
+  console.log('[ios] 已确认后台音频开启（UIBackgroundModes: audio）');
 
   const stage = mkdtempSync(join(tmpdir(), 'ausic-ios-'));
   try {

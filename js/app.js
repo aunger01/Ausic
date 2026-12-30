@@ -97,7 +97,7 @@
   /* ---- 主题色方案：clean（科技简洁 · 新 UI 内置配色）/ flat（清新简约 · 扁平版）/ classic（经典调色 · 原 UI + 6 主题色） ---- */
   const SKINS = [['clean', '科技简洁'], ['flat', '清新简约'], ['classic', '经典调色']];
   const SKIN_LABEL = { clean: '科技简洁', flat: '清新简约', classic: '经典调色' };
-  const SKIN_V = '20261230-71';
+  const SKIN_V = '20261230-88';
   /* 样式表路由：经典调色用原版样式表；清新简约只在车载模式临时沿用经典调色的车载样式（进车载切过去、退出切回来） */
   function syncSkinCss() {
     const link = document.getElementById('skin-css');
@@ -348,7 +348,41 @@
 
   /* 桌面端（>980px，与 style.css 窄屏断点互补）：侧栏主导航，无「我的」聚合页 */
   const DESKTOP_MQ = window.matchMedia ? window.matchMedia('(min-width: 981px)') : { matches: false };
-  const isWide = () => !!DESKTOP_MQ.matches;
+  /* ---- 车机横屏兼容模式（carpad）：手机四页 + 左侧竖向导航 + 放大触控目标 ----
+     触发优先级：URL 显式（?pad=1 / #pad / /pad/）> 设置「开启 / 关闭」> 设置「自动」条件判断。
+     自动条件按尺寸 + 粗指针 / Android UA 识别老安卓车机超扁横屏，避免误伤普通桌面浏览器。 */
+  const PAD_MODES = ['auto', 'on', 'off'];
+  const PAD_LABEL = { auto: '自动', on: '开启', off: '关闭' };
+  function padUrlForced() {
+    try {
+      return /(?:[?&]pad=1(?=[&#]|$)|(?:^|[#&])pad(?:[&=#]|$))/i.test((location.search || '') + (location.hash || ''))
+        || /\/pad\/?$/i.test(location.pathname || '');
+    } catch (e) { return false; }
+  }
+  let padMode = 'auto';
+  let padForced = padUrlForced();
+  function isPadAuto() {
+    const w = window.innerWidth || 0, h = window.innerHeight || 0;
+    const ua = navigator.userAgent || '';
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    return w >= 1000 && h > 0 && h <= 760 && w > h && (coarse || /Android/i.test(ua));
+  }
+  function padActive() {
+    return padForced || padMode === 'on' || (padMode === 'auto' && isPadAuto());
+  }
+  function setPadMode(id, noSave) {
+    if (PAD_MODES.indexOf(id) < 0) id = 'auto';
+    padMode = id;
+    S.padMode = id;
+    if (id === 'off' && padForced) {
+      padForced = false;
+      try { history.replaceState(null, '', location.pathname + (location.hash ? location.hash : '')); } catch (e) {}
+    }
+    document.documentElement.dataset.layout = padActive() ? 'carpad' : '';
+    $$('[data-act="set-pad"]').forEach((b) => b.classList.toggle('on', b.dataset.padOpt === id));
+    if (!noSave) ls.set('padMode', id);
+  }
+  const isWide = () => !padActive() && !!DESKTOP_MQ.matches;
   /* 手机壳（Tauri Android / iOS 安装包）：返回栈与左边缘右滑返回只在壳里启用，纯网页 / Aunger OS 内嵌不写 history、不挂手势 */
   const MOBILE_SHELL = !!(window.__TAURI_INTERNALS__ && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ''));
 
@@ -357,8 +391,8 @@
    * ============================================================ */
   const S = {
     view: isWide() ? 'search' : 'mine',
-    theme: 'auto', themeChoice: 'auto', osTheme: '', accent: 'orange', skin: 'clean',
-    prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true },
+    theme: 'auto', themeChoice: 'auto', osTheme: '', accent: 'orange', skin: 'clean', padMode: 'auto',
+    prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true, lockLyric: true },
     favorites: [], playlists: [], meting: [], links: [], local: [],
     lx: [], lxSaved: [], lxStatus: {}, lxTest: {}, lxCooldown: {}, lxCand: [],
     search: { q: '', state: 'idle', results: [], page: 0, more: true, err: '' },
@@ -417,6 +451,56 @@
   let audioCors = false;                    // 当前 audio 是否跨域（音效）元素
   let audioSwapping = false;                // 正在换元素
   let pendingSeek = 0;                      // 换元素原地重播时要接续的播放位置（秒）
+
+  /* ---- 老安卓车机（Android 8/9 系统 WebView Chromium ≤70）用户手势解锁 ----
+     报错 "play() can only be initiated by a user gesture" 来自 transient user activation 检查：
+     startTrack() 在 await 联网取直链之后才调 audio.play()，手势已过期。
+     在真实点击 / 触摸的同步栈里，先用 50ms 静音 wav 让两个 audio 元素各 play() 一次，
+     把用户激活锁到元素上，后续异步取链完成再 play() 才能通过老内核检查。 */
+  const SILENT_WAV = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+  let audioUnlocked = false;
+  function unlockAudioGesture() {
+    if (audioUnlocked) return;
+    const els = [plainAudio];
+    if (eqEl && eqEl !== plainAudio) els.push(eqEl);
+    let ok = els.length > 0;
+    els.forEach((el) => {
+      try {
+        const wasMuted = el.muted;
+        el.muted = true;
+        el.src = SILENT_WAV;
+        const p = el.play();
+        // 只有仍停在静音占位源时才收尾，避免异步取链已切到真歌曲后被误暂停
+        const finish = () => {
+          if (el.src !== SILENT_WAV) return;
+          el.muted = wasMuted;
+          try { el.pause(); } catch (e) {}
+        };
+        if (p && typeof p.then === 'function') {
+          p.then(finish, () => {
+            if (el.src === SILENT_WAV) el.muted = wasMuted;
+            audioUnlocked = false;
+          });
+        } else finish();
+      } catch (e) { ok = false; }
+    });
+    audioUnlocked = ok;
+  }
+  function isGestureError(e) {
+    return !!(e && (e.name === 'NotAllowedError' || /user gesture|user didn.t interact|autoplay/i.test(e.message || '')));
+  }
+  /* 老内核手势不足不是音源故障：不要走 failCurrent 的换源 / 洛雪脚本重试，给用户明确提示 */
+  function handleGestureReject(track, my) {
+    if (my != null && my !== token) return;
+    wantPlay = false;
+    audioUnlocked = false;
+    try { audio.pause(); } catch (e) {}
+    setLoading(false);
+    S.playing = false;
+    renderNowPlaying();
+    syncRows();
+    toast('车机限制了自动播放，请再点一次播放键', 3200);
+  }
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const fmtTime = (sec) => {
@@ -1015,20 +1099,44 @@
     return `<div class="accent-opts">${ACCENTS.map(([id, label, color]) =>
       `<button type="button" class="accent-opt ${S.accent === id ? 'on' : ''}" data-act="set-accent" data-accent-opt="${id}"><i style="background:${color}"></i><span>${label}</span></button>`).join('')}</div>`;
   }
+  function padOptsHTML() {
+    return `<div class="theme-opts">${PAD_MODES.map((id) =>
+      `<button type="button" class="theme-opt ${padMode === id ? 'on' : ''}" data-act="set-pad" data-pad-opt="${id}">${PAD_LABEL[id]}</button>`).join('')}</div>`;
+  }
+  function lockLyricSwitchHTML() {
+    const on = lockLyricOn();
+    return `<label class="dk-switch" title="锁屏、CarPlay 与安卓车机「正在播放」显示歌词"><input type="checkbox" id="pref-lock-lyric" role="switch"${on ? ' checked' : ''}><span class="dk-switch-track" aria-hidden="true"></span><span class="dk-switch-label">${on ? '已开启' : '已关闭'}</span></label>`;
+  }
+  const LOCK_LYRIC_DESC = '在锁屏、CarPlay 与安卓车机的「正在播放」里，把歌手那一行换成当前歌词；长句自动拆成两半轮播。关闭后只显示歌名与歌手。';
   function viewAppearance() {
     const cur = S.themeChoice || 'auto';
+    const padNote = padForced ? ' · 直链强制' : '';
+    const lockCard = `<div class="card">
+        <div class="card-h"><h3>锁屏 / 车机歌词</h3>${lockLyricSwitchHTML()}</div>
+        <p class="desc">${LOCK_LYRIC_DESC}</p>
+      </div>`;
+    const lockMod = `<div class="mod">
+        <div class="mod-h"><b>锁屏 / 车机歌词</b>${lockLyricSwitchHTML()}</div>
+        <p class="desc">${LOCK_LYRIC_DESC}</p>
+      </div>`;
     if (isWide()) return `<section class="view set-view">
-      <div class="vhead"><div><h2>外观模式</h2><p class="vsub">自动 / 浅色 / 深色</p></div></div>
+      <div class="vhead"><div><h2>外观模式</h2><p class="vsub">自动 / 浅色 / 深色 · 车机横屏兼容</p></div></div>
       <div class="sources"><div class="card">
         <div class="card-h"><h3>外观模式</h3><span class="tag">${THEME_LABEL[cur] || '自动'}</span>${infoBtn('appearance')}</div>
         ${themeOptsHTML()}
-      </div></div>
+      </div><div class="card">
+        <div class="card-h"><h3>车机横屏兼容模式</h3><span class="tag">${PAD_LABEL[padMode]}${padNote}</span>${infoBtn('pad')}</div>
+        ${padOptsHTML()}
+      </div>${lockCard}</div>
     </section>`;
     return `<section class="view set-view">
       <div class="mine-mods"><div class="mod">
         <div class="mod-h"><b>外观模式</b>${infoBtn('appearance')}</div>
         <div class="mod-theme solo">${themeOptsHTML()}</div>
-      </div></div>
+      </div><div class="mod">
+        <div class="mod-h"><b>车机横屏兼容模式</b><span class="tag">${PAD_LABEL[padMode]}${padNote}</span>${infoBtn('pad')}</div>
+        <div class="mod-theme solo">${padOptsHTML()}</div>
+      </div>${lockMod}</div>
     </section>`;
   }
   function skinOptsHTML() {
@@ -1578,6 +1686,13 @@
       body: `<p>「自动」跟随系统深浅色；在 Aunger OS 里跟随 OS 主题。也可以固定为浅色或深色。</p>
         <p>选择后立即生效，并保存在这台设备上。</p>`,
     },
+    pad: {
+      title: '车机横屏兼容模式说明',
+      body: `<p>面向老安卓车机那种超扁小横屏（如 1920×720）：开启后把手机端四个页面搬过来，底部导航改成<b>左侧竖向四栏</b>，按钮、文字、图标整体放大，方便触控。</p>
+        <p><b>自动</b>：宽 ≥ 1000、高 ≤ 760、横屏且粗指针或 Android UA 时自动生效，普通桌面不会误伤。<br>
+        <b>开启 / 关闭</b>：在这台设备上强制打开或关闭。</p>
+        <p>也可以直接打开 <code>Ausic/pad/</code>（等价于 <code>?pad=1</code>）临时强制进入；进设置选「关闭」会清掉直链强制并退回原样。车机播放页「车载模式」在兼容模式下仍占满全屏。</p>`,
+    },
     accent: {
       title: '主题颜色说明',
       body: `<p>默认橙色，与深浅模式自由组合；用于按钮、高亮、进度条等强调色。</p>
@@ -1917,11 +2032,12 @@
       }
     } catch (e) { out = null; }
     if (my !== token) return;
-    if (!out || !out.lrc) { S.lyric = { status: 'none', lines: [], active: -1, raw: '' }; renderLyric(); return; }
+    if (!out || !out.lrc) { S.lyric = { status: 'none', lines: [], active: -1, raw: '' }; renderLyric(); syncLockLyric(); return; }
     const lines = buildLyric(out.lrc, out.trans);
     S.lyric = { status: lines.length ? 'ok' : 'none', lines, active: -1, raw: out.lrc };
     renderLyric();
     if (audio.currentTime > 0) syncLyricIndex(audio.currentTime);
+    syncLockLyric();
   }
 
   /* ============================================================
@@ -2081,6 +2197,7 @@
     } catch (e) {
       if (my !== token) return;
       if (e && e.name === 'AbortError') return;
+      if (isGestureError(e)) { handleGestureReject(track, my); return; }
       wantPlay = false;
       try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (err) {}
       failCurrent(track, my, e);
@@ -2262,7 +2379,11 @@
     if (audio.paused || !audio.src) {
       wantPlay = true;
       if (!audio.src || audioKey !== t.key) { startTrack(t, { autoplay: true }); return; }
-      audio.play().catch((e) => { if (e && e.name !== 'AbortError') failCurrent(t, token, e); });
+      audio.play().catch((e) => {
+        if (e && e.name === 'AbortError') return;
+        if (isGestureError(e)) { handleGestureReject(t, token); return; }
+        failCurrent(t, token, e);
+      });
     } else {
       wantPlay = false;
       audio.pause();
@@ -2323,6 +2444,7 @@
       if (d) S.dur = d;
       if (S.dragTime == null) setProgressUI(t, d);
       syncLyricIndex(t);
+      syncLockLyric();
     });
     audio.addEventListener('loadedmetadata', () => {
       lastAudioTime = audio.currentTime || 0;
@@ -2382,14 +2504,80 @@
       });
     } catch (e) {}
   }
+  /* ---- 锁屏 / 车机「正在播放」歌词：把歌手行换成当前歌词 ----
+     iOS 锁屏、CarPlay、安卓车机媒体通知（以及桌面浏览器媒体卡片）都读 mediaSession.metadata。
+     长句按显示宽度拆成两半，在本句时长中点轮换；只在换句 / 换半句 / 歌词到达 / 开关切换时写入，
+     避免高频改写触发 iOS 节流丢更新或播放卡片闪烁。 */
+  const NPC_LYRIC_MAX = 32;   // 显示宽度上限（半角 1、全角 2），约 16 个汉字
+  let npMetaSig = '';
+  function lockLyricOn() { return !S.prefs || S.prefs.lockLyric !== false; }
+  function lyricHalfWidth(ch) { return /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch) ? 2 : 1; }
+  function lyricChunks(text) {
+    const chars = Array.from(String(text || '').replace(/\s+/g, ' ').trim());
+    let total = 0;
+    for (let i = 0; i < chars.length; i++) total += lyricHalfWidth(chars[i]);
+    if (total <= NPC_LYRIC_MAX || chars.length < 4) return [chars.join('')];
+    const half = total / 2;
+    let acc = 0, cut = -1, punct = -1, punctDist = 1e9;
+    for (let i = 0; i < chars.length - 1; i++) {
+      acc += lyricHalfWidth(chars[i]);
+      if (cut < 0 && acc >= half) cut = i + 1;
+      if (/[，。、；：！？,.;:!?\s—\-~～…]/.test(chars[i])) {
+        const d = Math.abs(acc - half);
+        if (d <= 8 && d < punctDist) { punctDist = d; punct = i + 1; }
+      }
+    }
+    const pos = punct > 0 ? punct : (cut > 0 ? cut : Math.ceil(chars.length / 2));
+    const a = chars.slice(0, pos).join('').trim(), b = chars.slice(pos).join('').trim();
+    return [a, b].filter(Boolean);
+  }
+  function npLyricLine() {
+    const cur = S.current, L = S.lyric;
+    if (!cur || cur.radio || !L || L.status !== 'ok' || !L.lines || !L.lines.length || L.active < 0) return '';
+    const line = L.lines[L.active];
+    if (!line) return '';
+    const chunks = lyricChunks(line.text);
+    if (!chunks.length) return '';
+    if (chunks.length === 1) return chunks[0];
+    // 两半轮播：本句前半段显示前半句，后半段显示后半句
+    const t = audio.currentTime || 0;
+    const t0 = line.t || 0;
+    const next = L.lines[L.active + 1];
+    let t1 = next ? next.t : ((isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (Number(cur.dur) || 0));
+    if (!(t1 > t0)) t1 = t0 + 5;
+    return t - t0 >= (t1 - t0) * 0.5 ? chunks[1] : chunks[0];
+  }
+  function mediaMetaFor(track) {
+    const title = track.title || '', artist = track.artist || '', album = track.album || '';
+    if (!lockLyricOn()) return { title, artist, album };
+    const line = npLyricLine();
+    if (!line || line === title) return { title, artist, album };
+    // 歌手行放当前歌词，原歌手 / 专辑挪到专辑行，信息不丢
+    return { title, artist: line, album: artist + (album ? ' · ' + album : '') };
+  }
+  function applyMediaSessionMeta(track, force) {
+    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+    track = track || S.current;
+    if (!track) return;
+    const m = mediaMetaFor(track);
+    const sig = m.title + '\n' + m.artist + '\n' + m.album + '\n' + (track.cover || '');
+    if (!force && sig === npMetaSig) return;
+    npMetaSig = sig;
+    try {
+      const artwork = track.cover ? [{ src: track.cover, sizes: '240x240', type: 'image/jpeg' }] : [];
+      navigator.mediaSession.metadata = new MediaMetadata({ title: m.title, artist: m.artist, album: m.album, artwork });
+    } catch (e) {}
+  }
+  /* 时间推进（换句 / 换半句）、歌词到达、开关切换时调用；显示内容未变时零写入 */
+  function syncLockLyric() {
+    if (!S.current || S.current.radio) return;
+    applyMediaSessionMeta(S.current, false);
+  }
   function updateMediaSession(track) {
     pushShellMedia(track);
     if (!('mediaSession' in navigator)) return;
-    try {
-      const artwork = track.cover ? [{ src: track.cover, sizes: '240x240', type: 'image/jpeg' }] : [];
-      navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, album: track.album || '', artwork });
-      updatePlaybackState('playing');
-    } catch (e) {}
+    applyMediaSessionMeta(track, true);
+    updatePlaybackState('playing');
   }
   function registerMediaActions() {
     if (!('mediaSession' in navigator)) return;
@@ -3758,6 +3946,13 @@
         toast('外观：' + THEME_LABEL[S.themeChoice]);
         return true;
       }
+      case 'set-pad': {
+        setPadMode(el.dataset.padOpt);
+        renderShellNav();
+        renderMain();
+        toast('车机横屏兼容：' + PAD_LABEL[padMode] + (padActive() ? '（已生效）' : '（未命中）'));
+        return true;
+      }
       case 'set-skin': {
         applySkin(el.dataset.skinOpt);
         renderShellNav();
@@ -4050,6 +4245,10 @@
   }
 
   function bindEvents() {
+    /* ---- 老安卓车机手势解锁：在真实点击/触摸的同步栈内解锁 audio 元素（捕获阶段先于业务委托） ---- */
+    ['touchstart', 'pointerdown', 'mousedown', 'click'].forEach((ev) => {
+      document.addEventListener(ev, unlockAudioGesture, true);
+    });
     /* ---- 音效：已选音效时，任何一次点击（用户手势内）顺手把 AudioContext 唤醒/建好，避免异步起播时被浏览器挂起 ---- */
     document.addEventListener('click', () => {
       if (!soundOn()) return;
@@ -4317,6 +4516,15 @@
         streamCache.clear(); prefetching.clear();   // 下一首按新开关重新取链
         toast(S.prefs.nativeLossless ? '已开启：无损取链失败时自动尝试原生接口' : '已关闭：仅使用网页取链');
       }
+      /* 锁屏 / 车机歌词开关（默认开启）：关掉立刻还原歌名 + 歌手 */
+      if (tid === 'pref-lock-lyric') {
+        S.prefs.lockLyric = !!e.target.checked;
+        ls.set('prefs', S.prefs);
+        const lab = e.target.parentNode && e.target.parentNode.querySelector('.dk-switch-label');
+        if (lab) lab.textContent = S.prefs.lockLyric ? '已开启' : '已关闭';
+        if (S.current && !S.current.radio) applyMediaSessionMeta(S.current, true);   // force：同一句歌词也要按开关重算歌手行
+        toast(S.prefs.lockLyric ? '已开启：锁屏 / 车机「正在播放」显示歌词' : '已关闭：只显示歌名与歌手');
+      }
       /* 离线缓存总开关（默认关闭） */
       if (tid === 'dk-cache-enabled' && DK) {
         const on = !!e.target.checked;
@@ -4349,6 +4557,7 @@
     /* ---- 窗口跨过窄屏 / 桌面断点时，视图与导航跟着切 ---- */
     let lastWide = isWide();
     window.addEventListener('resize', () => {
+      document.documentElement.dataset.layout = padActive() ? 'carpad' : '';
       const w = isWide();
       if (w === lastWide) return;
       lastWide = w;
@@ -4458,7 +4667,7 @@
    * ============================================================ */
   function loadState() {
     const saved = ls.get('prefs', {}) || {};
-    S.prefs = Object.assign({ volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true }, saved);
+    S.prefs = Object.assign({ volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true, lockLyric: true }, saved);
     if (!EQ_PRESETS[S.prefs.sound]) S.prefs.sound = 'off';
     if (!S.prefs.sources || typeof S.prefs.sources !== 'object') S.prefs.sources = {};
     if (typeof S.prefs.volume !== 'number' || !isFinite(S.prefs.volume)) S.prefs.volume = 0.8;
@@ -4473,6 +4682,8 @@
   async function boot() {
     loadState();
     S.osTheme = hashTheme();
+    setPadMode(ls.get('padMode', 'auto'), true);
+    S.view = isWide() ? 'search' : 'mine'; // pad 模式在 setPadMode 后才确定，按最终布局选初始页
     applySkin(ls.get('skin', 'clean'), true);
     applyAccent(ls.get('accent', 'orange'), false);
     const savedTheme = ls.get('theme', 'auto');

@@ -11,8 +11,10 @@ mkdirSync(out, { recursive: true });
 
 const entries = [
   'index.html',
+  'pad',
   'style.css',
   'style-classic.css',
+  'layout-carpad.css',
   'manifest.json',
   'sw.js',
   'js',
