@@ -94,6 +94,18 @@
     const m = /(?:^|[#&])theme=(dark|light)(?:&|$)/.exec(location.hash || '');
     return m ? m[1] : '';
   }
+  /* ---- 主题色方案：clean（科技简洁 · 默认）/ classic（经典调色 · 原 UI + 6 主题色） ---- */
+  const SKINS = [['clean', '科技简洁'], ['classic', '经典调色']];
+  const SKIN_LABEL = { clean: '科技简洁', classic: '经典调色' };
+  function applySkin(id, noSave) {
+    if (id === 'tech') id = 'clean'; // 兼容本地试验旧值
+    if (!SKIN_LABEL[id]) id = 'clean';
+    S.skin = id;
+    document.documentElement.dataset.skin = id;
+    const link = document.getElementById('skin-css');
+    if (link) link.href = (id === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-69';
+    if (!noSave) ls.set('skin', id);
+  }
   /* ---- 主题色（仅音乐应用内）：默认橙色，与深浅模式自由组合 ---- */
   const ACCENTS = [
     ['orange', '橙色', '#ff7a45'],
@@ -338,7 +350,7 @@
    * ============================================================ */
   const S = {
     view: isWide() ? 'search' : 'mine',
-    theme: 'auto', themeChoice: 'auto', osTheme: '', accent: 'orange',
+    theme: 'auto', themeChoice: 'auto', osTheme: '', accent: 'orange', skin: 'clean',
     prefs: { volume: 0.8, muted: false, playMode: 'list', sources: {}, railTab: 'lyric', autoRescue: true, quality: 'high', sound: 'off', nativeLossless: true },
     favorites: [], playlists: [], meting: [], links: [], local: [],
     lx: [], lxSaved: [], lxStatus: {}, lxTest: {}, lxCooldown: {}, lxCand: [],
@@ -551,7 +563,7 @@
   const BACK_TITLE = {
     favorites: '我的收藏', playlists: '我的歌单', 'import-playlist': '导入歌单', sources: '自定义音源',
     'radio-fav': '我的电台', 'radio-import': '导入电台', settings: '设置', about: '关于',
-    appearance: '外观模式', accent: '主题颜色', quality: '音质', sound: '音效', cache: '离线缓存',
+    appearance: '外观模式', accent: '主题色', quality: '音质', sound: '音效', cache: '离线缓存',
   };
   function detailHeadHTML(title, opts) {
     opts = opts || {};
@@ -1010,20 +1022,33 @@
       </div></div>
     </section>`;
   }
+  function skinOptsHTML() {
+    return `<div class="theme-opts">${SKINS.map(([id, label]) =>
+      `<button type="button" class="theme-opt ${S.skin === id ? 'on' : ''}" data-act="set-skin" data-skin-opt="${id}">${label}</button>`).join('')}</div>`;
+  }
   function viewAccent() {
     const ac = accentInfo(S.accent);
+    const cur = SKIN_LABEL[S.skin] || '科技简洁';
+    // 仅在「经典调色」下显示原有 6 档主题色；「科技简洁」用内置配色，后续单独调
+    const classicColors = S.skin === 'classic'
+      ? (isWide()
+          ? `<div class="card"><div class="card-h"><h3>经典调色</h3><span class="tag">${esc(ac[1])}</span></div>${accentOptsHTML()}</div>`
+          : `<div class="mod"><div class="mod-h"><b>经典调色 · ${esc(ac[1])}</b></div><div class="mod-accent solo">${accentOptsHTML()}</div></div>`)
+      : '';
     if (isWide()) return `<section class="view set-view">
-      <div class="vhead"><div><h2>主题颜色</h2><p class="vsub">与深浅模式自由组合</p></div></div>
+      <div class="vhead"><div><h2>主题色</h2><p class="vsub">科技简洁 / 经典调色</p></div></div>
       <div class="sources"><div class="card">
-        <div class="card-h"><h3>主题颜色</h3><span class="tag">${esc(ac[1])}</span>${infoBtn('accent')}</div>
-        ${accentOptsHTML()}
+        <div class="card-h"><h3>主题色方案</h3><span class="tag">${esc(cur)}</span></div>
+        ${skinOptsHTML()}
       </div></div>
+      ${classicColors}
     </section>`;
     return `<section class="view set-view">
       <div class="mine-mods"><div class="mod">
-        <div class="mod-h"><b>主题颜色</b>${infoBtn('accent')}</div>
-        <div class="mod-accent solo">${accentOptsHTML()}</div>
+        <div class="mod-h"><b>主题色</b><span class="tag">${esc(cur)}</span></div>
+        <div class="mod-theme solo">${skinOptsHTML()}</div>
       </div></div>
+      ${classicColors}
     </section>`;
   }
   function viewQuality() {
@@ -1085,7 +1110,7 @@
     const rows = [
       dirRowHTML({ icon: I.sliders, title: '自定义音源', sub: 'Meting · 洛雪脚本 · 直链', view: 'sources' }),
       dirRowHTML({ icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动'), view: 'appearance' }),
-      dirRowHTML({ icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1], view: 'accent' }),
+      dirRowHTML({ icon: `<i class="accent-dot"${S.skin === 'classic' ? ' style="background:' + ac[2] + '"' : ''}></i>`, title: '主题色', sub: '当前：' + (SKIN_LABEL[S.skin] || '科技简洁'), view: 'accent' }),
       dirRowHTML({ icon: I.quality, title: '音质', sub: '当前：' + qualityShort(), view: 'quality' }),
       dirRowHTML({ icon: I.tune, title: '音效', sub: '当前：' + soundName(), view: 'sound' }),
       DK ? dirRowHTML({ icon: I.download, title: '离线缓存', sub: dkCacheSummary(), view: 'cache' }) : '',
@@ -1118,7 +1143,7 @@
           </div>
         </div>
         ${setEntryHTML({ view: 'appearance', icon: THEME_ICONS[th] || THEME_ICONS.auto, title: '外观模式', sub: '当前：' + (THEME_LABEL[th] || '自动') })}
-        ${setEntryHTML({ view: 'accent', icon: `<i class="accent-dot" style="background:${ac[2]}"></i>`, title: '主题颜色', sub: '当前：' + ac[1] })}
+        ${setEntryHTML({ view: 'accent', icon: `<i class="accent-dot"${S.skin === 'classic' ? ' style="background:' + ac[2] + '"' : ''}></i>`, title: '主题色', sub: '当前：' + (SKIN_LABEL[S.skin] || '科技简洁') })}
         ${setEntryHTML({ view: 'quality', icon: I.quality, title: '音质', sub: '当前：' + qualityShort() })}
         ${setEntryHTML({ view: 'sound', icon: I.tune, title: '音效', sub: '当前：' + soundName() })}
         ${shellAvailable() ? `<div class="card" id="dk-shell-card">${dkShellCardHTML()}</div>` : ''}
@@ -3724,8 +3749,16 @@
         toast('外观：' + THEME_LABEL[S.themeChoice]);
         return true;
       }
+      case 'set-skin': {
+        applySkin(el.dataset.skinOpt);
+        renderShellNav();
+        renderMain();
+        toast('主题色：' + (SKIN_LABEL[S.skin] || '科技简洁'));
+        return true;
+      }
       case 'set-accent': {
         applyAccent(el.dataset.accentOpt);
+        renderMain();
         const a = ACCENTS.find((x) => x[0] === S.accent);
         toast('主题色：' + (a ? a[1] : S.accent));
         return true;
@@ -4153,6 +4186,17 @@
     }, { passive: true });
 
     /* ---- 车载模式：大按键 + CD 左右滑动切歌 ---- */
+    /* 点击涟漪：仅视觉反馈，不改变任何播放/收藏逻辑 */
+    $('#car').addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest && e.target.closest('.car-exit,.car-btn,.car-play');
+      if (!btn || btn.disabled) return;
+      btn.classList.remove('tap');
+      void btn.offsetWidth;
+      btn.classList.add('tap');
+    });
+    $('#car').addEventListener('animationend', (e) => {
+      if (e.animationName === 'carTap') e.target.classList.remove('tap');
+    });
     $('#car-exit').addEventListener('click', closeCar);
     [['#car-play', togglePlay], ['#car-prev', prev], ['#car-next', next], ['#car-fav', favCur]]
       .forEach(([sel, fn]) => $(sel).addEventListener('click', fn));
@@ -4420,6 +4464,7 @@
   async function boot() {
     loadState();
     S.osTheme = hashTheme();
+    applySkin(ls.get('skin', 'clean'), true);
     applyAccent(ls.get('accent', 'orange'), false);
     const savedTheme = ls.get('theme', 'auto');
     applyTheme(savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'auto', true);
