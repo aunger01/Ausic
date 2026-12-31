@@ -97,7 +97,7 @@
   /* ---- 主题色方案：clean（科技简洁 · 新 UI 内置配色）/ flat（清新简约 · 扁平版）/ classic（经典调色 · 原 UI + 6 主题色） ---- */
   const SKINS = [['clean', '科技简洁'], ['flat', '清新简约'], ['classic', '经典调色']];
   const SKIN_LABEL = { clean: '科技简洁', flat: '清新简约', classic: '经典调色' };
-  const SKIN_V = '20261230-89';
+  const SKIN_V = '20261231-90';
   /* 样式表路由：经典调色用原版样式表；清新简约只在车载模式临时沿用经典调色的车载样式（进车载切过去、退出切回来） */
   function syncSkinCss() {
     const link = document.getElementById('skin-css');
@@ -763,6 +763,14 @@
   }
   /* 封面图加载失败（链接失效 / 断网）：退回无封面的「标芯」样式 */
   window.__carArtFail = (img) => { const p = img.parentNode; if (!p) return; p.classList.add('no-art'); p.innerHTML = ''; };
+  /* 老安卓 WebView（Chromium <64）不支持 transform-box:view-box，SVG <g> 的 CSS transform-origin
+     会按元素包围盒算，唱臂歪成一根竖棍；同步写 SVG transform 属性（rotate 角度 支点x 支点y）兜底 */
+  function syncCarArmSwing(){
+    const arm = $('#car-arm'), swing = $('#car-arm-swing');
+    if (!arm || !swing) return;
+    const deg = (arm.classList.contains('on') && !arm.classList.contains('cd-swap')) ? -5.74 : 12.8;
+    swing.setAttribute('transform', 'rotate(' + deg + ' 12 -22)');
+  }
   function renderCar() {
     const t = S.current;
     $('#car-bg').innerHTML = t && t.cover ? `<img src="${escAttr(t.cover)}" alt="" onerror="this.remove()">` : '';
@@ -774,6 +782,7 @@
     $('#car-disc').classList.toggle('spin', carSpin);
     const carArm = $('#car-arm');
     if (carArm) carArm.classList.toggle('on', carSpin);
+    syncCarArmSwing();
     $('#car-title').textContent = t ? t.title : '还没有播放歌曲';
     $('#car-artist').textContent = t ? (t.artist + (t.album && !t.radio ? ' · ' + t.album : '')) : '先选一首歌，再进车载模式';
     const cp = $('#car-play');
@@ -4412,6 +4421,7 @@
     const discWrap = $('#car-disc-wrap');
     const disc = $('#car-disc');
     const carArm = $('#car-arm');
+    const setCarSwap = (on) => { carArm.classList.toggle('cd-swap', on); syncCarArmSwing(); };
     let carSwipe = null;
     let carSwapEnd = null;   // 当前换碟过场的收尾函数（过场未完就再次按下时立即结算）
     discWrap.addEventListener('pointerdown', (e) => {
@@ -4428,7 +4438,7 @@
       if (carSwipe.ok) {
         // 只挪唱片本体：唱臂支点始终固定在唱片上方，不跟着碟跑；横向拖动一开始就收起针头
         disc.style.transform = `translateX(${Math.max(-72, Math.min(72, dx * .5))}px)`;
-        if (Math.abs(dx) > 8 && Math.abs(dx) >= Math.abs(dy) * 1.2) carArm.classList.add('cd-swap');
+        if (Math.abs(dx) > 8 && Math.abs(dx) >= Math.abs(dy) * 1.2) setCarSwap(true);
       }
     });
     /* 滑动换歌「换碟」：旧碟整张滑出去、新碟从另一侧滑进来（只有手指滑动触发；按钮 / 自动连播仍是原地换封面）
@@ -4444,7 +4454,7 @@
       if (!disc || reduce || document.hidden || discWrap.classList.contains('cd-swapping')) {
         // 不播过场（或上一轮换碟还没落地）：直接切歌，顺手把拖拽位移归位
         disc.style.transition = ''; disc.style.transform = '';
-        carArm.classList.remove('cd-swap');
+        setCarSwap(false);
         go(); return;
       }
       const D = 440;
@@ -4457,7 +4467,7 @@
       ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
       discWrap.appendChild(ghost);
       discWrap.classList.add('cd-swapping');
-      carArm.classList.add('cd-swap');   // 收起针头（同暂停态），支点留在唱片上方不动
+      setCarSwap(true);   // 收起针头（同暂停态），支点留在唱片上方不动
       // 2) 切歌：renderCar 同步把新歌的封面 / 标芯换进真碟
       go();
       // 3) 新碟先停转、从另一侧滑入正中；清掉拖拽 inline transform 交还 cd-in-* 动画
@@ -4469,7 +4479,7 @@
         if (ghost.parentNode) ghost.remove();
         disc.classList.remove('cd-hold', 'cd-in-r', 'cd-in-l');
         discWrap.classList.remove('cd-swapping');
-        carArm.classList.remove('cd-swap');   // 新碟落位：恢复播放态落针（暂停态则保持收起）
+        setCarSwap(false);   // 新碟落位：恢复播放态落针（暂停态则保持收起）
         disc.style.transition = ''; disc.style.transform = '';
       };
       carSwapEnd = done;
@@ -4485,13 +4495,13 @@
       }
       disc.style.transition = 'transform .18s ease';
       disc.style.transform = '';
-      carArm.classList.remove('cd-swap');
+      setCarSwap(false);
     };
     discWrap.addEventListener('pointerup', endCarSwipe);
     discWrap.addEventListener('pointercancel', () => {
       carSwipe = null;
       disc.style.transition = ''; disc.style.transform = '';
-      carArm.classList.remove('cd-swap');
+      setCarSwap(false);
     });
 
     /* ---- 右栏歌词：手动滚动时暂停自动跟随 3.5 秒 ---- */

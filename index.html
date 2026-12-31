@@ -67,10 +67,10 @@
   document.documentElement.dataset.skin = skin;
   var cssLink = document.createElement('link');
   cssLink.id = 'skin-css'; cssLink.rel = 'stylesheet';
-  cssLink.href = (skin === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-89';
+  cssLink.href = (skin === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261231-90';
   document.head.appendChild(cssLink);
   var padLink = document.createElement('link');
-  padLink.rel = 'stylesheet'; padLink.href = 'layout-carpad.css?v=20261230-89';
+  padLink.rel = 'stylesheet'; padLink.href = 'layout-carpad.css?v=20261231-90';
   document.head.appendChild(padLink);
   if (saved !== 'auto') { document.documentElement.dataset.theme = saved; return; }
   var m = /(?:^|[#&])theme=(dark|light)(?:&|$)/.exec(location.hash || '');
@@ -86,7 +86,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261230-89" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261231-90" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -296,7 +296,7 @@
               <circle cx="12" cy="-22" r="15" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="1"/>
               <circle cx="12" cy="-22" r="4.6" fill="#241f38" stroke="rgba(255,255,255,.45)" stroke-width="1"/>
               <!-- 唱臂：绕支点 (12,-22) 摆动；.on 时唱针落到唱片左缘，否则（暂停 / 换碟）摆在唱片外 -->
-              <g class="car-arm-swing">
+              <g class="car-arm-swing" id="car-arm-swing" transform="rotate(12.8 12 -22)">
                 <rect x="8.2" y="-48" width="7.6" height="20" rx="3.8" fill="url(#car-arm-rod)"/>
                 <circle cx="12" cy="-49" r="7.4" fill="#252233" stroke="rgba(255,255,255,.28)" stroke-width="1.1"/>
                 <rect x="7.2" y="-34" width="9.6" height="214" rx="4.8" fill="url(#car-arm-rod)"/>
@@ -359,13 +359,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261230-89"></script>
-<script src="js/providers.js?v=20261230-89"></script>
-<script src="js/lx.js?v=20261230-89"></script>
-<script src="js/radio.js?v=20261230-89"></script>
+<script src="js/store.js?v=20261231-90"></script>
+<script src="js/providers.js?v=20261231-90"></script>
+<script src="js/lx.js?v=20261231-90"></script>
+<script src="js/radio.js?v=20261231-90"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261230-89"></script>
-<script src="js/app.js?v=20261230-89"></script>
+<script src="js/desktop.js?v=20261231-90"></script>
+<script src="js/app.js?v=20261231-90"></script>
 <script>
   (function () {
     if (!('serviceWorker' in navigator)) return;

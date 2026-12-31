@@ -1531,15 +1531,18 @@ html[data-shell="mobile"] .car{
   position:absolute;top:0;right:0;bottom:0;left:0;inset:0;width:100%;height:100%;display:block;overflow:visible;
   filter:drop-shadow(0 8px 12px rgba(0,0,0,.42));
 }
-.car-arm-swing{
-  transform-box:view-box;transform-origin:12px -22px;
-  transform:rotate(12.8deg);
-  transition:transform .58s cubic-bezier(.3,.86,.28,1);
+/* 老安卓 WebView 无 transform-box:view-box：改用 SVG transform 属性兜底（见 js/app.js syncCarArmSwing） */
+@supports (transform-box:view-box){
+  .car-arm-swing{
+    transform-box:view-box;transform-origin:12px -22px;
+    transform:rotate(12.8deg);
+    transition:transform .58s cubic-bezier(.3,.86,.28,1);
+  }
+  .car-arm.on .car-arm-swing{transform:rotate(-5.74deg)}
+  /* 换碟 / 横拖期间：针头按暂停态收起，支点留在唱片上方不跟碟移动 */
+  .car-arm.cd-swap .car-arm-swing{transform:rotate(12.8deg);transition-duration:.22s}
+  @media (prefers-reduced-motion:reduce){.car-arm-swing{transition:none}}
 }
-.car-arm.on .car-arm-swing{transform:rotate(-5.74deg)}
-/* 换碟 / 横拖期间：针头按暂停态收起，支点留在唱片上方不跟碟移动 */
-.car-arm.cd-swap .car-arm-swing{transform:rotate(12.8deg);transition-duration:.22s}
-@media (prefers-reduced-motion:reduce){.car-arm-swing{transition:none}}
 .car-meta{width:100%;max-width:560px;text-align:center;min-width:0}
 .car-title{
   font-size:30px;font-weight:720;line-height:1.25;letter-spacing:.01em;color:#fff;

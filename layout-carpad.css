@@ -4,9 +4,9 @@
    目标：1920×720 一类超扁小横屏（8:3、10 寸触屏）复用手机端四个页面，
          底部四导航改左侧竖向四栏并上下居中，全部元素按统一字号阶梯放大。
 
-   统一字号 / 图标阶梯（以左侧导航 26px 字 / 56px 图标为基准，内容区略小一档）：
+   统一字号 / 图标阶梯（以左侧导航 24px 字 / 48px 图标为基准，内容区略小一档）：
      页面标题 / 顶栏 / 弹窗标题 : 30px   | 图标 38px（顶栏设置、弹窗关闭）
-     导航文字 / 卡片与歌单标题  : 26px   | 图标 56px（导航）、36px（卡片）
+     导航文字 / 卡片与歌单标题  : 24~26px| 图标 48px（导航）、36px（卡片）
      列表主标题 / 按钮 / 输入框 : 24px / 23px | 图标 32px（按钮）
      副文案 / 说明 / 计数 / 时间: 20px   | 图标 24~30px
    本文件只管布局与尺寸，颜色随 style.css / style-classic.css 两套皮肤自然继承。
@@ -20,11 +20,11 @@ html[data-layout="carpad"] .win{
   -webkit-backdrop-filter:none;backdrop-filter:none;
 }
 
-/* ---------- 左侧竖向四栏导航：上下居中，图标 56、文字 26 ---------- */
+/* ---------- 左侧竖向四栏导航：收窄到 136px（不挤占 1920 横屏内容区），上下居中，图标 48、文字 24 ---------- */
 html[data-layout="carpad"] .mobile-nav{
   display:flex;flex-direction:column;align-items:stretch;justify-content:center;
-  position:absolute;top:0;right:auto;bottom:0;left:0;width:200px;z-index:40;
-  padding:16px 12px;gap:12px;
+  position:absolute;top:0;right:auto;bottom:0;left:0;width:136px;z-index:40;
+  padding:12px 8px;gap:8px;
   border-right:1px solid var(--line);border-top:0;
   background:var(--panel);
   -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
@@ -34,15 +34,15 @@ html[data-layout="carpad"] .mobile-nav{
 html[data-layout="carpad"] .mchip:first-child{margin-top:auto}
 html[data-layout="carpad"] .mchip:last-child{margin-bottom:auto}
 html[data-layout="carpad"] .mchip{
-  flex:none;width:100%;height:136px;padding:0;border:0;border-radius:22px;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
-  background:transparent;font-size:26px;font-weight:600;color:var(--ink-3);
+  flex:none;width:100%;height:120px;padding:0;border:0;border-radius:18px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  background:transparent;font-size:24px;font-weight:600;color:var(--ink-3);
 }
-html[data-layout="carpad"] .mchip svg{width:56px;height:56px}
+html[data-layout="carpad"] .mchip svg{width:48px;height:48px}
 html[data-layout="carpad"] .mchip.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
 /* 让出左侧导航：顶栏、主体统一右移 */
 html[data-layout="carpad"] .topbar,
-html[data-layout="carpad"] .body{margin-left:200px}
+html[data-layout="carpad"] .body{margin-left:136px}
 
 /* ---------- 顶栏：标题 30px，设置键 72 / 图标 38 ---------- */
 html[data-layout="carpad"] .topbar{
@@ -282,7 +282,7 @@ html[data-layout="carpad"] .detail-head .mine-back-btn{
 html[data-layout="carpad"] .detail-head .mine-back-btn svg{width:32px;height:32px}
 html[data-layout="carpad"] .detail-title{
   grid-area:title;justify-self:center;text-align:center;font-size:30px;font-weight:700;
-  max-width:calc(100vw - 420px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:calc(100vw - 300px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 html[data-layout="carpad"] .detail-sub{grid-area:sub;font-size:20px;color:var(--ink-3)}
 html[data-layout="carpad"] .detail-more{grid-area:more;justify-self:end;width:70px;height:66px;border-radius:18px}
@@ -291,12 +291,12 @@ html[data-layout="carpad"] .detail-play{grid-area:play;justify-self:end;width:74
 html[data-layout="carpad"] .detail-play svg{width:34px;height:34px}
 
 /* ---------- 底部播放条：主标题 24 / 副文 20 / 播放键 80 ----------
-   起点与内容区卡片左缘对齐（200 导航 + 28 .main 内边距 = 228），右侧同步留 28；
-   不再以 200px 贴死在导航栏边缘，避免横条左端“突出压栏” */
+   起点与内容区卡片左缘对齐（136 导航 + 28 .main 内边距 = 164），右侧同步留 28；
+   不再以 136px 贴死在导航栏边缘，避免横条左端“突出压栏” */
 html[data-layout="carpad"] .p-lyric{display:inline-grid}
 html[data-layout="carpad"] .p-vol{display:none}
 html[data-layout="carpad"] .player{
-  height:auto;margin:2px 28px 14px 228px;padding:10px 26px 6px;column-gap:18px;row-gap:6px;
+  height:auto;margin:2px 28px 14px 164px;padding:10px 26px 6px;column-gap:18px;row-gap:6px;
   grid-template-columns:minmax(0,1fr) auto;
   grid-template-rows:auto auto;
   grid-template-areas:"track btns" "prog prog";
@@ -556,4 +556,35 @@ html[data-layout="carpad"] .car-prog .p-bar-knob{width:22px;height:22px}
   html[data-layout="carpad"] .r-scope > *,
   html[data-layout="carpad"] .vacts > *{margin-right:12px}
   html[data-layout="carpad"] .r-tabs > *{margin:0 4px}
+  /* 老内核对 grid 的 justify-items / 自动居中支持不完整：关键容器补显式 margin auto 与 -webkit-transform */
+  html[data-layout="carpad"] .car-meta,
+  html[data-layout="carpad"] .car-controls,
+  html[data-layout="carpad"] .car-extra,
+  html[data-layout="carpad"] .car-disc-wrap,
+  html[data-layout="carpad"] .car-prog{margin-left:auto;margin-right:auto}
+  html[data-layout="carpad"] body.is-mine-top .mobile-top-title{
+    left:50%;top:50%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%)
+  }
+}
+
+/* 老安卓 WebView（Chromium <59）不认 place-items:center：CD / 圆形控件内的图标会贴左上角，
+   改回 -webkit-box 居中（所有 Chromium 内核都支持） */
+@supports not (place-items:center){
+  html[data-layout="carpad"] .car-disc-wrap,
+  html[data-layout="carpad"] .car-disc,
+  html[data-layout="carpad"] .car-disc-art,
+  html[data-layout="carpad"] .car-btn,
+  html[data-layout="carpad"] .car-play,
+  html[data-layout="carpad"] .p-play,
+  html[data-layout="carpad"] .icon-btn,
+  html[data-layout="carpad"] .mchip,
+  html[data-layout="carpad"] .mod-add,
+  html[data-layout="carpad"] .dir-ic,
+  html[data-layout="carpad"] .row-play,
+  html[data-layout="carpad"] .row-act{
+    display:-webkit-box;-webkit-box-align:center;-webkit-box-pack:center;
+  }
+  /* -webkit-box 下百分比尺寸的封面标芯需要显式宽高；导航按钮需竖向排列 */
+  html[data-layout="carpad"] .car-disc-art{width:70%;height:70%}
+  html[data-layout="carpad"] .mchip{-webkit-box-orient:vertical}
 }
