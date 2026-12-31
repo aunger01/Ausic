@@ -32,6 +32,15 @@
       if (vp) vp.setAttribute('content', 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover');
       document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
       document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
+      // Android WebView 的 env(safe-area-inset-top) 恒为 0，先用上次实测的状态栏高度铺首帧，
+      // 随后 js/desktop.js 再向原生查询精确值；纯网页端不设 data-os 不受影响。
+      if (/Android/i.test(ua)) {
+        document.documentElement.dataset.os = 'android';
+        try {
+          var sh = parseInt(localStorage.getItem('aunger-music:v1:androidStatusBarH') || '0', 10);
+          if (sh >= 16 && sh <= 64) document.documentElement.style.setProperty('--android-status-h', sh + 'px');
+        } catch (e) {}
+      }
     }
   } catch (e) {}
   var saved = 'auto';
@@ -58,10 +67,10 @@
   document.documentElement.dataset.skin = skin;
   var cssLink = document.createElement('link');
   cssLink.id = 'skin-css'; cssLink.rel = 'stylesheet';
-  cssLink.href = (skin === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-88';
+  cssLink.href = (skin === 'classic' ? 'style-classic.css' : 'style.css') + '?v=20261230-89';
   document.head.appendChild(cssLink);
   var padLink = document.createElement('link');
-  padLink.rel = 'stylesheet'; padLink.href = 'layout-carpad.css?v=20261230-88';
+  padLink.rel = 'stylesheet'; padLink.href = 'layout-carpad.css?v=20261230-89';
   document.head.appendChild(padLink);
   if (saved !== 'auto') { document.documentElement.dataset.theme = saved; return; }
   var m = /(?:^|[#&])theme=(dark|light)(?:&|$)/.exec(location.hash || '');
@@ -77,7 +86,7 @@
     <!-- ============ 顶栏 ============ -->
     <header class="topbar">
       <div class="brand">
-        <img class="app-logo" src="app-logo.png?v=20261230-88" alt="" aria-hidden="true">
+        <img class="app-logo" src="app-logo.png?v=20261230-89" alt="" aria-hidden="true">
         <div class="brand-txt"><b>Ausic</b><span>Your Music, Your Way.</span></div>
       </div>
       <div class="mobile-top-title" aria-hidden="true">我的</div>
@@ -350,13 +359,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/store.js?v=20261230-88"></script>
-<script src="js/providers.js?v=20261230-88"></script>
-<script src="js/lx.js?v=20261230-88"></script>
-<script src="js/radio.js?v=20261230-88"></script>
+<script src="js/store.js?v=20261230-89"></script>
+<script src="js/providers.js?v=20261230-89"></script>
+<script src="js/lx.js?v=20261230-89"></script>
+<script src="js/radio.js?v=20261230-89"></script>
 <!-- 桌面壳桥接：纯网页里它只把 window.AusicDesktop 置为 null，不做任何事 -->
-<script src="js/desktop.js?v=20261230-88"></script>
-<script src="js/app.js?v=20261230-88"></script>
+<script src="js/desktop.js?v=20261230-89"></script>
+<script src="js/app.js?v=20261230-89"></script>
 <script>
   (function () {
     if (!('serviceWorker' in navigator)) return;

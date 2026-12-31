@@ -1636,7 +1636,7 @@ fn update_install(app: AppHandle, path: String) -> Result<String, String> {
             // 接过 Intent 再退，和 Windows 分支一致；need_permission 分支不退出，用户授权后回来再点。
             let h = app.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(600));
+                std::thread::sleep(Duration::from_millis(1000));
                 h.exit(0);
             });
         }
@@ -1724,26 +1724,82 @@ fn android_install_apk(p: &Path) -> Result<String, String> {
     let context = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
     let jpath = env.new_string(&path).map_err(|e| e.to_string())?;
     let jpath_obj: JObject = jpath.into();
-    let ret = env
-        .call_static_method(
-            "com/aunger/ausic/AusicInstall",
-            "install",
-            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
-            &[JValue::Object(&context), JValue::Object(&jpath_obj)],
-        )
-        .map_err(|e| format!("无法调用系统安装器：{}", e))?;
-    let obj = ret.l().map_err(|e| format!("系统安装器返回异常：{}", e))?;
+    let ret = env.call_static_method(
+        "com/aunger/ausic/AusicInstall",
+        "install",
+        "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+        &[JValue::Object(&context), JValue::Object(&jpath_obj)],
+    );
+    let obj = match ret {
+        Ok(v) => match v.l() {
+            Ok(obj) if !obj.is_null() => obj,
+            Ok(_) => {
+                let _ = env.exception_clear();
+                return Err("系统安装器返回空结果，请重试".into());
+            }
+            Err(e) => {
+                // JNI 出错时 Java 侧可能仍挂起异常；不清掉的话 ART 在线程 detach 时会直接终止进程
+                let _ = env.exception_clear();
+                return Err(format!("系统安装器返回异常：{}", e));
+            }
+        },
+        Err(e) => {
+            // R8 若剥离了 AusicInstall.install，这里会抛 NoSuchMethodError；
+            // 必须 exception_clear 后以普通错误返回，绝不能让挂起异常随线程 detach 冲垮进程。
+            let _ = env.exception_clear();
+            return Err(format!("无法调用系统安装器：{}", e));
+        }
+    };
     let jstr = JString::from(obj);
-    let res: String = env
-        .get_string(&jstr)
-        .map_err(|e| e.to_string())?
-        .into();
+    let res: String = match env.get_string(&jstr) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            let _ = env.exception_clear();
+            return Err(e.to_string());
+        }
+    };
     match res.as_str() {
         "ok" => Ok("已打开系统安装界面，按提示完成安装即可".into()),
         "need_permission" => {
             Ok("请先允许 Ausic「安装未知应用」，授权后回到这里再点「立即安装」".into())
         }
         other => Err(other.strip_prefix("err:").unwrap_or(other).to_string()),
+    }
+}
+
+/// Android：读取系统状态栏高度（dp / WebView CSS px），供前端让出顶部安全区；
+/// 非 Android 平台返回 0（iOS / 网页用 env(safe-area-inset-top)）。
+#[tauri::command]
+fn android_status_bar_height() -> i32 {
+    #[cfg(target_os = "android")]
+    {
+        use jni::objects::{JObject, JValue};
+        use jni::JavaVM;
+        let ctx = ndk_context::android_context();
+        let Ok(vm) = unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) } else {
+            return 0;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return 0;
+        };
+        let context = unsafe { JObject::from_raw(ctx.context() as jni::sys::jobject) };
+        let ret = env.call_static_method(
+            "com/aunger/ausic/AusicInstall",
+            "statusBarHeight",
+            "(Landroid/content/Context;)I",
+            &[JValue::Object(&context)],
+        );
+        match ret {
+            Ok(v) => v.i().unwrap_or(0),
+            Err(_) => {
+                let _ = env.exception_clear();
+                0
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        0
     }
 }
 
@@ -1891,6 +1947,7 @@ pub fn run() {
             update_download,
             update_cancel,
             update_install,
+            android_status_bar_height,
             ios_share_file,
             app_version,
             shell_state,

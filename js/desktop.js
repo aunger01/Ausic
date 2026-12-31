@@ -112,6 +112,17 @@
     /* 系统媒体控制（Windows SMTC）：歌名 / 歌手 / 专辑 / 封面 URL / 播放状态 / 时长与进度（秒） */
     api.shellSetMedia = (info) => { invoke('shell_set_media', { info: info || {} }).catch(() => {}); };
   }
+  /* Android：读取系统状态栏高度（dp/CSS px），写入 --android-status-h 供 .win / .npv-top 让位；
+     首帧先用 index.html 从 localStorage 恢复的缓存值，避免顶部按钮被状态栏盖住或首帧跳动。 */
+  if (isMobileShell && /Android/i.test(UA)) {
+    api.androidStatusBarHeight = () => invoke('android_status_bar_height').catch(() => 0);
+    Promise.resolve(api.androidStatusBarHeight()).then((h) => {
+      const px = Math.max(16, Math.min(64, Math.round(Number(h) || 0)));
+      if (!px) return;
+      document.documentElement.style.setProperty('--android-status-h', px + 'px');
+      try { localStorage.setItem('aunger-music:v1:androidStatusBarH', String(px)); } catch (e) {}
+    });
+  }
   window.AusicDesktop = api;
   window.AusicMobileUpdate = api;
 })();

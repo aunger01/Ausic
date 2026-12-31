@@ -97,7 +97,7 @@
   /* ---- 主题色方案：clean（科技简洁 · 新 UI 内置配色）/ flat（清新简约 · 扁平版）/ classic（经典调色 · 原 UI + 6 主题色） ---- */
   const SKINS = [['clean', '科技简洁'], ['flat', '清新简约'], ['classic', '经典调色']];
   const SKIN_LABEL = { clean: '科技简洁', flat: '清新简约', classic: '经典调色' };
-  const SKIN_V = '20261230-88';
+  const SKIN_V = '20261230-89';
   /* 样式表路由：经典调色用原版样式表；清新简约只在车载模式临时沿用经典调色的车载样式（进车载切过去、退出切回来） */
   function syncSkinCss() {
     const link = document.getElementById('skin-css');
