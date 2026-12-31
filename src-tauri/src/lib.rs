@@ -1776,7 +1776,7 @@ fn android_status_bar_height() -> i32 {
         use jni::objects::{JObject, JValue};
         use jni::JavaVM;
         let ctx = ndk_context::android_context();
-        let Ok(vm) = unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) } else {
+        let Ok(vm) = (unsafe { JavaVM::from_raw(ctx.vm() as *mut jni::sys::JavaVM) }) else {
             return 0;
         };
         let Ok(mut env) = vm.attach_current_thread() else {
