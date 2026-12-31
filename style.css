@@ -1927,9 +1927,14 @@ html[data-shell="mobile"] .car{
 .car-disc-wrap:active{cursor:grabbing}
 .car-disc{
   position:relative;width:100%;height:100%;border-radius:50%;
+  /* 同心纹：老安卓 WebView（Chromium <40）不支持双位置色标（"0 1px"），写成逐段显式色标；
+     -webkit- 版本必须单列一条独立声明（现代内核会拒绝前缀值，若写进同一 background 列表会整条失效） */
   background:
-    repeating-radial-gradient(circle at center,rgba(255,255,255,.09) 0 1px,transparent 1px 4px),
+    repeating-radial-gradient(circle at center,rgba(255,255,255,.14) 0px,rgba(255,255,255,.14) 1.5px,transparent 1.5px,transparent 4px),
     radial-gradient(circle at 30% 24%,#3D3F4A 0%,#23252C 48%,#141519 100%);
+  background:
+    -webkit-repeating-radial-gradient(circle at center,rgba(255,255,255,.14) 0px,rgba(255,255,255,.14) 1.5px,transparent 1.5px,transparent 4px),
+    -webkit-radial-gradient(circle at 30% 24%,#3D3F4A 0%,#23252C 48%,#141519 100%);
   box-shadow:0 10px 24px -12px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.20),inset 0 1px 0 rgba(255,255,255,.14);
   display:grid;place-items:center;
   animation:carSpin 14s linear infinite;animation-play-state:paused;
@@ -1960,8 +1965,11 @@ html[data-shell="mobile"] .car{
 /* 无封面（本地文件 / 电台 / 封面加载失败）：中心做一张「唱片标芯」——紫调标签 + 同心细纹 + 偏心高光 */
 .car-disc-art.no-art{
   background:
-    repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.10) 0 1px,transparent 1px 9px),
+    repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.14) 0px,rgba(255,255,255,.14) 1px,transparent 1px,transparent 9px),
     linear-gradient(152deg,#8095CC 0%,#5A6FA8 34%,#3E4D7C 70%,#2C3656 100%);
+  background:
+    -webkit-repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.14) 0px,rgba(255,255,255,.14) 1px,transparent 1px,transparent 9px),
+    -webkit-linear-gradient(152deg,#8095CC 0%,#5A6FA8 34%,#3E4D7C 70%,#2C3656 100%);
   box-shadow:0 0 0 2px rgba(255,255,255,.22),inset 0 1px 0 rgba(255,255,255,.24);
 }
 .car-disc-art.no-art::after{
@@ -2475,11 +2483,13 @@ html[data-skin="flat"] .car-exit.tap::after,
 html[data-skin="flat"] .car-btn.tap::after,
 html[data-skin="flat"] .car-play.tap::after{ display:none !important; content:none !important; animation:none !important; }
 html[data-skin="flat"] .car-disc{
-  background:repeating-radial-gradient(circle at center,rgba(255,255,255,.06) 0 1px,transparent 1px 4px),#23252C;
+  background:repeating-radial-gradient(circle at center,rgba(255,255,255,.12) 0px,rgba(255,255,255,.12) 1.5px,transparent 1.5px,transparent 4px),#23252C;
+  background:-webkit-repeating-radial-gradient(circle at center,rgba(255,255,255,.12) 0px,rgba(255,255,255,.12) 1.5px,transparent 1.5px,transparent 4px),#23252C;
   border:1px solid #3B3E4A;
 }
 html[data-skin="flat"] .car-disc-art.no-art{
-  background:repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.08) 0 1px,transparent 1px 9px),#4B5E99;
+  background:repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.12) 0px,rgba(255,255,255,.12) 1px,transparent 1px,transparent 9px),#4B5E99;
+  background:-webkit-repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.12) 0px,rgba(255,255,255,.12) 1px,transparent 1px,transparent 9px),#4B5E99;
   border:1px solid #7F97D0;
 }
 html[data-skin="flat"] .car-disc-label{ background:#3B486F;border:1px solid #6E83C2; }
